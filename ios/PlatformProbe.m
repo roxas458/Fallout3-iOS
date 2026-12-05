@@ -5,6 +5,7 @@
 #import "GameData.h"
 #import "MediaProbe.h"
 #import "TouchController.h"
+#import "LaunchPreflight.h"
 #import <AVKit/AVKit.h>
 #import <AVFoundation/AVFoundation.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
@@ -33,7 +34,7 @@
         self.status.numberOfLines = 0;
         NSString *error = nil;
         self.graphics = [[FO3GraphicsProbe alloc] initWithDevice:metal.device error:&error];
-        self.status.text = [NSString stringWithFormat:@"Fallout 3 iOS 0.6.0\n%@\n%@", self.runtimeStatus,
+        self.status.text = [NSString stringWithFormat:@"Fallout 3 iOS 0.7.0\n%@\n%@", self.runtimeStatus,
             self.graphics ? @"Metal pipeline ready" : (error ?: @"Graphics initialization failed")];
         [self addSubview:self.status];
     }
@@ -51,7 +52,7 @@
     if (!drawable) return;
     __weak FO3ProbeView *weakSelf = self;
     [self.graphics renderDrawable:drawable completion:^(NSString *result) {
-        weakSelf.status.text = [NSString stringWithFormat:@"Fallout 3 iOS 0.6.0\n%@\n%@\nSynthetic probe only", weakSelf.runtimeStatus, result];
+        weakSelf.status.text = [NSString stringWithFormat:@"Fallout 3 iOS 0.7.0\n%@\n%@\nSynthetic probe only", weakSelf.runtimeStatus, result];
     }];
 }
 @end
@@ -64,6 +65,7 @@
 @property(nonatomic,strong) UIButton *audioButton;
 @property(nonatomic,strong) UIButton *videoButton;
 @property(nonatomic,strong) UIButton *controlsButton;
+@property(nonatomic,strong) UIButton *preflightButton;
 @property(nonatomic,strong) UILabel *mediaStatus;
 @property(nonatomic,assign) BOOL pickingVideo;
 @end
@@ -98,6 +100,7 @@
     self.audioButton=[self mediaButton:@"Audio" action:@selector(testAudio)];
     self.videoButton=[self mediaButton:@"Video" action:@selector(pickVideo)];
     self.controlsButton=[self mediaButton:@"Controls" action:@selector(openControls)];
+    self.preflightButton=[self mediaButton:@"Boot check" action:@selector(checkBoot)];
     [self.view addSubview:self.mediaStatus];
 }
 - (UIButton *)mediaButton:(NSString *)title action:(SEL)action {
@@ -108,6 +111,25 @@
     [b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:b];
     return b;
+}
+- (void)checkBoot {
+    if(!self.gameData||!self.importButton.enabled)return;
+    [self.media stop];
+    self.preflightButton.enabled=NO;
+    self.importButton.enabled=NO;
+    NSDictionary *environment=[self.gameData runtimeEnvironment];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+        @autoreleasepool {
+            NSString *result=FO3LaunchPreflight(environment);
+            dispatch_async(dispatch_get_main_queue(),^{
+                self.importButton.enabled=YES;self.preflightButton.enabled=YES;
+                UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Fallout 3 boot preflight" message:result preferredStyle:UIAlertControllerStyleAlert];
+                [alert addAction:[UIAlertAction actionWithTitle:@"Close" style:UIAlertActionStyleCancel handler:nil]];
+                if(!self.presentedViewController)[self presentViewController:alert animated:YES completion:nil];
+                else self.mediaStatus.text=result;
+            });
+        }
+    });
 }
 - (void)openControls {
     [self.media stop];
@@ -157,8 +179,8 @@
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     CGRect safe = UIEdgeInsetsInsetRect(self.view.bounds,self.view.safeAreaInsets);
-    CGFloat width=(CGRectGetWidth(safe)-25)/4;
-    NSArray *buttons=@[self.importButton,self.audioButton,self.videoButton,self.controlsButton];
+    CGFloat width=(CGRectGetWidth(safe)-30)/5;
+    NSArray *buttons=@[self.importButton,self.audioButton,self.videoButton,self.controlsButton,self.preflightButton];
     for(NSUInteger i=0;i<buttons.count;i++) ((UIButton *)buttons[i]).frame=CGRectMake(CGRectGetMinX(safe)+5+i*(width+5),CGRectGetMinY(safe)+4,width,40);
     [self.importButton setTitle:@"Import game" forState:UIControlStateNormal];
     self.mediaStatus.frame=CGRectMake(CGRectGetMinX(safe)+8,CGRectGetMaxY(safe)-80,CGRectGetWidth(safe)-16,30);

@@ -1,4 +1,4 @@
-# Fallout 3 iOS — 0.6.0 Touch Controls
+# Fallout 3 iOS — 0.7.0 Gameplay Compatibility
 
 Experimental iOS platform target for MacBeth's Fallout 3 static recompilation pipeline.
 This milestone is a standalone native UIKit/Metal smoke-test application, not a playable game.
@@ -127,3 +127,30 @@ action mapping and reset. The diagnostic drains input state for visualization
 only; it must not run while the game consumes those same events.
 No original game runtime or UI is executed. Xcode build and physical
 touch/controller tests remain pending.
+
+
+## Launch compatibility (0.7.0)
+Boot check reads the owner-local imported PE32, maps its sections into a
+bounded data-only buffer, validates the entry point, enumerates normal
+named/ordinal imports and identifies TLS/delay-import directories. It writes
+LaunchPreflight.plist to the app Logs directory, with gameExecuted=false and
+aotLinked=false. It does not bind or call imports, invoke the entry point or
+execute TLS callbacks. The six synthetic C parser cases can be run on a host:
+```sh
+cc -std=c11 -Wall -Wextra -Werror ios/PEImage.c ios/PEImageTest.c -o /tmp/fo3-pe-test
+/tmp/fo3-pe-test
+```
+
+For legally owned local inputs prepared using the existing
+tools/game_inputs.py pack/unpack pipeline, the new private AOT builder verifies
+the file manifest, exact EXE identity and generated entry table, compiles the
+translated units with the iphoneos SDK, and creates a static archive and identity
+metadata outside the repository:
+```sh
+python3 ios/build-aot.py /private/path/to/unpacked-inputs --out /private/path/to/new-aot-output
+```
+The archive is NOT linked to the probe or distributed. A production iOS host
+still needs the full Win32 shim tables, TLS/thread setup, renderer integration,
+audio/input lifecycle, filesystem binding and verified AOT coverage without
+the JIT fallback. No main menu, quests or DLC gameplay have been validated.
+Apple SDK and device compilation are pending; no build was started.
