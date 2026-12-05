@@ -1,4 +1,4 @@
-# Fallout 3 iOS — 0.4.0 Game Data & File System
+# Fallout 3 iOS — 0.5.0 Audio & Video Engine
 
 Experimental iOS platform target for MacBeth's Fallout 3 static recompilation pipeline.
 This milestone is a standalone native UIKit/Metal smoke-test application, not a playable game.
@@ -89,3 +89,22 @@ These paths are not yet bound to an executing game. No live INI or save
 serialization is implemented at this milestone. Imported game data is marked
 excluded from device backup on best effort. A replacement needs space for
 both installations. Device/provider import tests and Xcode compilation pending.
+
+
+## Media (0.5.0)
+The mobile target now compiles the original MacBeth FNVAudioMixer.c. The Audio
+button first exercises its PCM amplitude, end-of-voice, 3D panning and distance
+attenuation with a tiny fixture, then uses a 48 kHz stereo AVAudioSourceNode and
+AVAudioEngine to render an original quiet half-second tone. The UI distinguishes
+mixer results from callback completion; callback completion is not proof of
+audible output. No guest calls are made from the audio thread. The upstream
+mixer retains its nonblocking trylock, effects and voice API. The diagnostic
+stops on interruptions, media-service resets, unplugging a route or application
+inactivity; retry is explicit. No background playback entitlement is requested.
+
+The Video button opens a local MP4/MOV via the Files picker, checks for a playable
+video track, then presents AVPlayerViewController. This is native AVFoundation
+playback, not in-game video integration. DirectSound COM shims, Vorbis/media
+decoding, Bink conversion/decoding, in-game frame upload and audio synchronization
+remain to be integrated. No game soundtrack or videos are bundled. All Apple SDK
+compilation, real-device and audible playback checks are pending.

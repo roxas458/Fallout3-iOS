@@ -3,6 +3,9 @@
 #import <QuartzCore/CAMetalLayer.h>
 #import "GraphicsProbe.h"
 #import "GameData.h"
+#import "MediaProbe.h"
+#import <AVKit/AVKit.h>
+#import <AVFoundation/AVFoundation.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include "RuntimeProbe.h"
 
@@ -29,7 +32,7 @@
         self.status.numberOfLines = 0;
         NSString *error = nil;
         self.graphics = [[FO3GraphicsProbe alloc] initWithDevice:metal.device error:&error];
-        self.status.text = [NSString stringWithFormat:@"Fallout 3 iOS 0.4.0\n%@\n%@", self.runtimeStatus,
+        self.status.text = [NSString stringWithFormat:@"Fallout 3 iOS 0.5.0\n%@\n%@", self.runtimeStatus,
             self.graphics ? @"Metal pipeline ready" : (error ?: @"Graphics initialization failed")];
         [self addSubview:self.status];
     }
@@ -47,7 +50,7 @@
     if (!drawable) return;
     __weak FO3ProbeView *weakSelf = self;
     [self.graphics renderDrawable:drawable completion:^(NSString *result) {
-        weakSelf.status.text = [NSString stringWithFormat:@"Fallout 3 iOS 0.4.0\n%@\n%@\nSynthetic probe only", weakSelf.runtimeStatus, result];
+        weakSelf.status.text = [NSString stringWithFormat:@"Fallout 3 iOS 0.5.0\n%@\n%@\nSynthetic probe only", weakSelf.runtimeStatus, result];
     }];
 }
 @end
@@ -56,6 +59,11 @@
 @property(nonatomic,strong) FO3GameData *gameData;
 @property(nonatomic,strong) UIButton *importButton;
 @property(nonatomic,strong) UILabel *dataStatus;
+@property(nonatomic,strong) FO3MediaProbe *media;
+@property(nonatomic,strong) UIButton *audioButton;
+@property(nonatomic,strong) UIButton *videoButton;
+@property(nonatomic,strong) UILabel *mediaStatus;
+@property(nonatomic,assign) BOOL pickingVideo;
 @end
 @implementation FO3DataController
 - (void)loadView { self.view = [[FO3ProbeView alloc] initWithFrame:UIScreen.mainScreen.bounds]; }
@@ -76,14 +84,79 @@
     self.dataStatus.font = [UIFont systemFontOfSize:13];
     self.dataStatus.text = self.gameData ? [self.gameData installationStatus] : error.localizedDescription;
     [self.view addSubview:self.importButton]; [self.view addSubview:self.dataStatus];
+    self.media = [FO3MediaProbe new];
+    self.mediaStatus = [UILabel new];
+    self.mediaStatus.textColor = UIColor.whiteColor;
+    self.mediaStatus.textAlignment = NSTextAlignmentCenter;
+    self.mediaStatus.font = [UIFont systemFontOfSize:12];
+    self.mediaStatus.numberOfLines = 2;
+    self.mediaStatus.text = @"Audio / video diagnostics";
+    __weak FO3DataController *weakSelf=self;
+    self.media.statusHandler = ^(NSString *status){ weakSelf.mediaStatus.text=status; };
+    self.audioButton=[self mediaButton:@"Audio" action:@selector(testAudio)];
+    self.videoButton=[self mediaButton:@"Video" action:@selector(pickVideo)];
+    [self.view addSubview:self.mediaStatus];
+}
+- (UIButton *)mediaButton:(NSString *)title action:(SEL)action {
+    UIButton *b=[UIButton buttonWithType:UIButtonTypeSystem];
+    [b setTitle:title forState:UIControlStateNormal];
+    b.backgroundColor=UIColor.systemBackgroundColor;
+    b.layer.cornerRadius=8;
+    [b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:b];
+    return b;
+}
+- (void)testAudio { [self.media playTest]; }
+- (void)pickVideo {
+    [self.media stop];
+    self.pickingVideo=YES;
+    UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc]
+        initForOpeningContentTypes:@[UTTypeMPEG4Movie,UTTypeQuickTimeMovie] asCopy:YES];
+    picker.delegate=self;
+    picker.allowsMultipleSelection=NO;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+- (void)openVideo:(NSURL *)url {
+    if (!url) return;
+    self.videoButton.enabled=NO;
+    self.mediaStatus.text=@"Checking local video…";
+    AVURLAsset *asset=[AVURLAsset URLAssetWithURL:url options:nil];
+    [asset loadValuesAsynchronouslyForKeys:@[@"playable",@"tracks"] completionHandler:^{
+        NSError *error=nil;
+        BOOL ready=[asset statusOfValueForKey:@"playable" error:&error]==AVKeyValueStatusLoaded &&
+            [asset statusOfValueForKey:@"tracks" error:&error]==AVKeyValueStatusLoaded &&
+            asset.playable && [asset tracksWithMediaType:AVMediaTypeVideo].count>0;
+        dispatch_async(dispatch_get_main_queue(),^{
+            self.videoButton.enabled=YES;
+            if (!ready) {
+                self.mediaStatus.text=error.localizedDescription ?: @"Unsupported video or no video track";
+                return;
+            }
+            if (self.presentedViewController || UIApplication.sharedApplication.applicationState!=UIApplicationStateActive) {
+                self.mediaStatus.text=@"Video ready; reopen when app is active";
+                return;
+            }
+            [self.media stop];
+            AVPlayerViewController *player=[AVPlayerViewController new];
+            player.player=[AVPlayer playerWithPlayerItem:[AVPlayerItem playerItemWithAsset:asset]];
+            player.modalPresentationStyle=UIModalPresentationFullScreen;
+            self.mediaStatus.text=@"Local video opened; playback requires device validation";
+            [self presentViewController:player animated:YES completion:^{ [player.player play]; }];
+        });
+    }];
 }
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     CGRect safe = UIEdgeInsetsInsetRect(self.view.bounds,self.view.safeAreaInsets);
-    self.importButton.frame = CGRectMake(CGRectGetMidX(safe)-125,CGRectGetMinY(safe)+4,250,42);
+    self.importButton.frame = CGRectMake(CGRectGetMidX(safe)-100,CGRectGetMinY(safe)+4,200,40);
+    self.audioButton.frame=CGRectMake(CGRectGetMinX(safe)+8,CGRectGetMinY(safe)+4,80,40);
+    self.videoButton.frame=CGRectMake(CGRectGetMaxX(safe)-88,CGRectGetMinY(safe)+4,80,40);
+    self.mediaStatus.frame=CGRectMake(CGRectGetMinX(safe)+8,CGRectGetMaxY(safe)-80,CGRectGetWidth(safe)-16,30);
     self.dataStatus.frame = CGRectMake(CGRectGetMinX(safe)+8,CGRectGetMaxY(safe)-50,CGRectGetWidth(safe)-16,48);
 }
 - (void)pickFolder {
+    [self.media stop];
+    self.pickingVideo=NO;
     UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeFolder] asCopy:NO];
     picker.delegate = self;
     picker.allowsMultipleSelection = NO;
@@ -92,6 +165,7 @@
 - (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
     (void)controller;
     NSURL *url = urls.firstObject;
+    if (self.pickingVideo) { self.pickingVideo=NO; [self openVideo:url]; return; }
     if (!url || !self.importButton.enabled) return;
     self.importButton.enabled = NO;
     self.dataStatus.text = @"Validating and copying local game files…";
