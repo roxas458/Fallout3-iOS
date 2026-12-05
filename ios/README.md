@@ -1,4 +1,4 @@
-# Fallout 3 iOS — 0.2.0 ARM64 Runtime Migration
+# Fallout 3 iOS — 0.3.0 Metal Graphics Integration
 
 Experimental iOS platform target for MacBeth's Fallout 3 static recompilation pipeline.
 This milestone is a standalone native UIKit/Metal smoke-test application, not a playable game.
@@ -51,3 +51,20 @@ non-JIT interpreter is required if Fallout 3 reaches missing functions.
 This milestone does not link the PE loader, production Win32 import table,
 or generated game code. The upstream desktop launcher, shims and installer are
 unchanged. Full iOS compile, signing and device checks remain pending.
+
+
+## Graphics integration (0.3.0)
+The probe builds the upstream sm2msl.c translator without fast math. Two original
+synthetic Shader Model 3 bytecode fixtures are translated to MSL and compiled by
+Metal. A native pipeline exercises shader reflection, interstage semantics,
+vertex/index buffers, an RGBA texture and sampler, an indexed draw to both an
+offscreen BGRA render target and the UIKit CAMetalLayer drawable, and asynchronous
+GPU readback. The central output pixel is compared to the known source color.
+The UI reports failures instead of reporting unverified success.
+
+This is not yet a full D3D9 backend: upstream d3d9.c COM resources and
+d3d9_metal.m guest state integration, render states, depth/stencil, compressed
+textures, shader cache and all real-game shaders still require porting/validation.
+The desktop renderer has optional frame generation, MetalFX and recording
+dependencies; none are included in this minimal mobile target. No macOS dylib
+is linked. Compile and device tests are pending.
