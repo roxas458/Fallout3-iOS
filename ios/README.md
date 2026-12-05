@@ -1,4 +1,4 @@
-# Fallout 3 iOS — 0.8.0 Performance & Integration
+# Fallout 3 iOS — 0.9.0 iOS Validation Build
 
 Experimental iOS platform target for MacBeth's Fallout 3 static recompilation pipeline.
 This milestone is a standalone native UIKit/Metal smoke-test application, not a playable game.
@@ -183,3 +183,23 @@ The script checks the PE parser, touch state adapter and script syntax.
 The production host, AOT linking, Win32 imports, real D3D9 backend and game
 lifecycle remain integration blockers. Next build is a platform validation
 build, not a playable release.
+
+
+## iOS validation (0.9.0)
+The dedicated Fallout 3 iOS Validation workflow uses a macos-15 runner and
+the iPhoneOS SDK; it runs the portable tests, builds the ARM64 probe and
+checks the binary architecture, device platform and framework dependencies.
+It packages an unsigned IPA with no original game code or assets and uploads
+the IPA, validation receipt and SHA-256 checksum as a seven-day artifact.
+Only changes under ios/ or this workflow on main trigger automatic validation;
+manual dispatch is also available. The upstream desktop workflows are retained.
+Local equivalent:
+```sh
+bash ios/test-host.sh
+bash ios/build-probe.sh
+bash ios/package-probe.sh
+```
+The IPA is NOT a playable game and NOT signed for installation. A successful CI
+result verifies compilation/linkage and host tests, not on-device rendering,
+audio, touch input, import or original game execution. Device validation and
+full game host integration remain separate gates.

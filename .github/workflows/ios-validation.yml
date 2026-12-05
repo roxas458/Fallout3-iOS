@@ -1,0 +1,42 @@
+name: Fallout 3 iOS Validation
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios-validation.yml'
+permissions:
+  contents: read
+concurrency:
+  group: fallout3-ios-validation-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  validation:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Xcode environment
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          xcrun --sdk iphoneos clang --version
+      - name: Portable parser and input tests
+        run: bash ios/test-host.sh
+      - name: Compile native iOS ARM64 probe
+        run: bash ios/build-probe.sh
+      - name: Verify and package diagnostic application
+        run: bash ios/package-probe.sh
+      - name: Upload unsigned device probe
+        uses: actions/upload-artifact@v4
+        with:
+          name: Fallout3-iOS-0.9.0-unsigned-validation
+          path: |
+            build/ios-validation/Fallout3Probe-0.9.0-unsigned.ipa
+            build/ios-validation/validation.txt
+            build/ios-validation/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
