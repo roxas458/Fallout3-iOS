@@ -4,6 +4,7 @@
 #import "GraphicsProbe.h"
 #import "GameData.h"
 #import "MediaProbe.h"
+#import "TouchController.h"
 #import <AVKit/AVKit.h>
 #import <AVFoundation/AVFoundation.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
@@ -32,7 +33,7 @@
         self.status.numberOfLines = 0;
         NSString *error = nil;
         self.graphics = [[FO3GraphicsProbe alloc] initWithDevice:metal.device error:&error];
-        self.status.text = [NSString stringWithFormat:@"Fallout 3 iOS 0.5.0\n%@\n%@", self.runtimeStatus,
+        self.status.text = [NSString stringWithFormat:@"Fallout 3 iOS 0.6.0\n%@\n%@", self.runtimeStatus,
             self.graphics ? @"Metal pipeline ready" : (error ?: @"Graphics initialization failed")];
         [self addSubview:self.status];
     }
@@ -50,7 +51,7 @@
     if (!drawable) return;
     __weak FO3ProbeView *weakSelf = self;
     [self.graphics renderDrawable:drawable completion:^(NSString *result) {
-        weakSelf.status.text = [NSString stringWithFormat:@"Fallout 3 iOS 0.5.0\n%@\n%@\nSynthetic probe only", weakSelf.runtimeStatus, result];
+        weakSelf.status.text = [NSString stringWithFormat:@"Fallout 3 iOS 0.6.0\n%@\n%@\nSynthetic probe only", weakSelf.runtimeStatus, result];
     }];
 }
 @end
@@ -62,6 +63,7 @@
 @property(nonatomic,strong) FO3MediaProbe *media;
 @property(nonatomic,strong) UIButton *audioButton;
 @property(nonatomic,strong) UIButton *videoButton;
+@property(nonatomic,strong) UIButton *controlsButton;
 @property(nonatomic,strong) UILabel *mediaStatus;
 @property(nonatomic,assign) BOOL pickingVideo;
 @end
@@ -95,6 +97,7 @@
     self.media.statusHandler = ^(NSString *status){ weakSelf.mediaStatus.text=status; };
     self.audioButton=[self mediaButton:@"Audio" action:@selector(testAudio)];
     self.videoButton=[self mediaButton:@"Video" action:@selector(pickVideo)];
+    self.controlsButton=[self mediaButton:@"Controls" action:@selector(openControls)];
     [self.view addSubview:self.mediaStatus];
 }
 - (UIButton *)mediaButton:(NSString *)title action:(SEL)action {
@@ -105,6 +108,12 @@
     [b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:b];
     return b;
+}
+- (void)openControls {
+    [self.media stop];
+    FO3TouchController *controller=[FO3TouchController new];
+    controller.modalPresentationStyle=UIModalPresentationFullScreen;
+    [self presentViewController:controller animated:YES completion:nil];
 }
 - (void)testAudio { [self.media playTest]; }
 - (void)pickVideo {
@@ -148,9 +157,10 @@
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     CGRect safe = UIEdgeInsetsInsetRect(self.view.bounds,self.view.safeAreaInsets);
-    self.importButton.frame = CGRectMake(CGRectGetMidX(safe)-100,CGRectGetMinY(safe)+4,200,40);
-    self.audioButton.frame=CGRectMake(CGRectGetMinX(safe)+8,CGRectGetMinY(safe)+4,80,40);
-    self.videoButton.frame=CGRectMake(CGRectGetMaxX(safe)-88,CGRectGetMinY(safe)+4,80,40);
+    CGFloat width=(CGRectGetWidth(safe)-25)/4;
+    NSArray *buttons=@[self.importButton,self.audioButton,self.videoButton,self.controlsButton];
+    for(NSUInteger i=0;i<buttons.count;i++) ((UIButton *)buttons[i]).frame=CGRectMake(CGRectGetMinX(safe)+5+i*(width+5),CGRectGetMinY(safe)+4,width,40);
+    [self.importButton setTitle:@"Import game" forState:UIControlStateNormal];
     self.mediaStatus.frame=CGRectMake(CGRectGetMinX(safe)+8,CGRectGetMaxY(safe)-80,CGRectGetWidth(safe)-16,30);
     self.dataStatus.frame = CGRectMake(CGRectGetMinX(safe)+8,CGRectGetMaxY(safe)-50,CGRectGetWidth(safe)-16,48);
 }

@@ -1,4 +1,4 @@
-# Fallout 3 iOS — 0.5.0 Audio & Video Engine
+# Fallout 3 iOS — 0.6.0 Touch Controls
 
 Experimental iOS platform target for MacBeth's Fallout 3 static recompilation pipeline.
 This milestone is a standalone native UIKit/Metal smoke-test application, not a playable game.
@@ -108,3 +108,22 @@ playback, not in-game video integration. DirectSound COM shims, Vorbis/media
 decoding, Bink conversion/decoding, in-game frame upload and audio synchronization
 remain to be integrated. No game soundtrack or videos are bundled. All Apple SDK
 compilation, real-device and audible playback checks are pending.
+
+
+## Input (0.6.0)
+Controls opens a separate diagnostic screen. The virtual stick emits W/A/S/D
+through the actual upstream input.c, with dead-zone hysteresis and diagonal
+movement. Camera drags emit relative mouse deltas with fractional accumulation
+and persisted sensitivity (0.25–4). Nine touch actions map to default PC
+bindings; individual touch ownership and cancellation prevent stuck buttons.
+A GameController extended profile is sampled into the upstream FNVPadState
+using XInput-style axes, triggers and button masks. The first compatible
+controller is selected; disconnect and inactivity reset state.
+Touch and physical-controller streams are separate; in-game mode arbitration,
+remapping, haptics, and exact Fallout 3 bindings still require validation.
+
+Six synthetic checks cover movement, hysteresis, release, fractional deltas,
+action mapping and reset. The diagnostic drains input state for visualization
+only; it must not run while the game consumes those same events.
+No original game runtime or UI is executed. Xcode build and physical
+touch/controller tests remain pending.
