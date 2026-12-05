@@ -1,0 +1,37 @@
+# Fallout 3 iOS — 0.1.0 Project Foundation
+
+Experimental iOS platform target for MacBeth's Fallout 3 static recompilation pipeline.
+This milestone is a standalone native UIKit/Metal smoke-test application, not a playable game.
+
+## Build
+On a Mac with full Xcode and an installed iOS SDK, run from the repository root:
+```sh
+bash ios/build-probe.sh
+```
+The unsigned arm64 application is written to build/ios-probe/Fallout3Probe.app.
+Device installation requires normal Apple code signing. Deployment target: iOS 16.0.
+No game files are needed for this probe.
+
+## Architecture
+- Preserve the upstream static x86-to-C recompilation and Fallout 3 symbol maps.
+- Introduce an iOS-specific UIKit lifecycle and CAMetalLayer surface.
+- Initially use a minimal Metal probe; integrate the upstream legacy renderer only after auditing its macOS-only dependencies.
+- Replace AppKit, desktop input, process launch, and desktop filesystem assumptions with iOS equivalents.
+- Audit guest address space, executable-memory requirements and Unicorn fallback before integrating runtime; no assumption of JIT entitlement.
+- Recompile dependencies for iphoneos; never link macOS dylibs into iOS.
+- Keep original game files and generated proprietary game code outside the public repository. Users supply their own licensed copy.
+- Support upstream known GOG 1.7.0.3 and Steam 1.7.0.4 executable identities; test separately.
+
+## Milestone gates
+0.1: compile and link a signed-independent ARM64 UIKit/Metal probe; device test pending.
+0.2: runtime portability audit and synthetic guest execution.
+0.3: D3D9-to-Metal integration with synthetic rendering tests.
+0.4: sandboxed data and save paths.
+0.5: audio/video integration.
+0.6: touch/controller input.
+0.7: game boot and gameplay validation using legally obtained local inputs.
+0.8: performance and memory testing.
+0.9: integrated signed device validation.
+1.0: release only after gameplay and DLC verification.
+
+Do not infer game compatibility from a successful probe build.
