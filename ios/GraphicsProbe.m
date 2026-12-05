@@ -1,6 +1,7 @@
 #import "GraphicsProbe.h"
 #include "sm2msl.h"
 #include <stdlib.h>
+static const NSUInteger probeSide=8, probeStride=256;
 
 // vs_3_0: declare POSITION/TEXCOORD0 inputs and outputs, move both through.
 static const uint32_t vsTokens[] = {
@@ -61,6 +62,8 @@ static id<MTLLibrary> translatedLibrary(id<MTLDevice> device, const uint32_t *to
 @property(nonatomic,strong) id<MTLTexture> texture;
 @property(nonatomic,strong) id<MTLSamplerState> sampler;
 @property(nonatomic,assign) BOOL busy;
+@property(nonatomic,strong) id<MTLTexture> testTarget;
+@property(nonatomic,strong) id<MTLBuffer> testReadback;
 @end
 
 @implementation FO3GraphicsProbe
@@ -152,14 +155,18 @@ static id<MTLLibrary> translatedLibrary(id<MTLDevice> device, const uint32_t *to
 
 - (void)renderDrawable:(id<CAMetalDrawable>)drawable completion:(void (^)(NSString *))completion {
     // All entry points and busy state are owned by the UI thread.
-    if (self.busy || !drawable) return;
+    if (self.busy || !drawable) { if (completion) completion(@"Metal frame skipped"); return; }
     self.busy = YES;
-    const NSUInteger side = 8, stride = 256;
-    MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm width:side height:side mipmapped:NO];
-    td.storageMode = MTLStorageModePrivate;
-    td.usage = MTLTextureUsageRenderTarget;
-    id<MTLTexture> target = [self.device newTextureWithDescriptor:td];
-    id<MTLBuffer> readback = [self.device newBufferWithLength:side * stride options:MTLResourceStorageModeShared];
+    const NSUInteger side = probeSide, stride = probeStride;
+    if (!self.testTarget) {
+        MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm width:side height:side mipmapped:NO];
+        td.storageMode = MTLStorageModePrivate;
+        td.usage = MTLTextureUsageRenderTarget;
+        self.testTarget = [self.device newTextureWithDescriptor:td];
+    }
+    if (!self.testReadback) self.testReadback = [self.device newBufferWithLength:side * stride options:MTLResourceStorageModeShared];
+    id<MTLTexture> target = self.testTarget;
+    id<MTLBuffer> readback = self.testReadback;
     id<MTLCommandBuffer> buffer = [self.queue commandBuffer];
     if (!target || !readback || !buffer || ![self encodeTarget:target buffer:buffer] ||
         ![self encodeTarget:drawable.texture buffer:buffer]) {

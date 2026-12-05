@@ -6,15 +6,22 @@
 #import "MediaProbe.h"
 #import "TouchController.h"
 #import "LaunchPreflight.h"
+#import "Performance.h"
 #import <AVKit/AVKit.h>
 #import <AVFoundation/AVFoundation.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include "RuntimeProbe.h"
+#include <math.h>
 
 @interface FO3ProbeView : UIView
 @property(nonatomic,strong) FO3GraphicsProbe *graphics;
 @property(nonatomic,strong) UILabel *status;
 @property(nonatomic,copy) NSString *runtimeStatus;
+@property(nonatomic,strong) FO3Performance *performance;
+@property(nonatomic,assign) double renderScale;
+@property(nonatomic,assign) CGSize lastDrawableSize;
+@property(nonatomic,assign) BOOL framePending;
+- (void)invalidateFrame;
 @end
 
 @implementation FO3ProbeView
@@ -25,34 +32,55 @@
         metal.device = MTLCreateSystemDefaultDevice();
         metal.pixelFormat = MTLPixelFormatBGRA8Unorm;
         metal.framebufferOnly = YES;
+        self.performance=[FO3Performance new];
+        self.renderScale=0.75;
         char runtimeMessage[256];
+        CFTimeInterval runtimeStart=CACurrentMediaTime();
         fo3_runtime_probe(runtimeMessage, sizeof runtimeMessage);
+        self.performance.runtimeMs=(CACurrentMediaTime()-runtimeStart)*1000.0;
         self.runtimeStatus = [NSString stringWithUTF8String:runtimeMessage];
         self.status = [UILabel new];
         self.status.textColor = UIColor.whiteColor;
         self.status.textAlignment = NSTextAlignmentCenter;
         self.status.numberOfLines = 0;
         NSString *error = nil;
+        CFTimeInterval graphicsStart=CACurrentMediaTime();
         self.graphics = [[FO3GraphicsProbe alloc] initWithDevice:metal.device error:&error];
-        self.status.text = [NSString stringWithFormat:@"Fallout 3 iOS 0.7.0\n%@\n%@", self.runtimeStatus,
+        self.performance.graphicsInitMs=(CACurrentMediaTime()-graphicsStart)*1000.0;
+        self.performance.graphicsResult=self.graphics?@"pipeline ready":(error?:@"failed");
+        self.status.text = [NSString stringWithFormat:@"Fallout 3 iOS 0.8.0\n%@\n%@", self.runtimeStatus,
             self.graphics ? @"Metal pipeline ready" : (error ?: @"Graphics initialization failed")];
         [self addSubview:self.status];
     }
     return self;
 }
+- (void)invalidateFrame {self.lastDrawableSize=CGSizeZero;[self setNeedsLayout];}
+- (void)didMoveToWindow { [super didMoveToWindow]; [self invalidateFrame]; }
 - (void)layoutSubviews {
     [super layoutSubviews];
     self.status.frame = CGRectInset(self.bounds, 24, 70);
     CGFloat scale = self.window.screen.scale ?: UIScreen.mainScreen.scale;
     CAMetalLayer *metal = (CAMetalLayer *)self.layer;
     metal.contentsScale = scale;
-    metal.drawableSize = CGSizeMake(self.bounds.size.width * scale, self.bounds.size.height * scale);
-    if (!self.graphics || !self.window || self.bounds.size.width <= 0 || self.bounds.size.height <= 0) return;
+    if (!self.graphics || !self.window || self.bounds.size.width <= 0 || self.bounds.size.height <= 0 ||
+        self.framePending || UIApplication.sharedApplication.applicationState==UIApplicationStateBackground) return;
+    CGSize size=CGSizeMake(MAX(1,round(self.bounds.size.width*scale*self.renderScale)),MAX(1,round(self.bounds.size.height*scale*self.renderScale)));
+    if(CGSizeEqualToSize(size,self.lastDrawableSize)) return;
+    metal.drawableSize=size;
     id<CAMetalDrawable> drawable = [metal nextDrawable];
     if (!drawable) return;
+    self.framePending=YES;
+    self.lastDrawableSize=size;
+    CFTimeInterval start=CACurrentMediaTime();
     __weak FO3ProbeView *weakSelf = self;
     [self.graphics renderDrawable:drawable completion:^(NSString *result) {
-        weakSelf.status.text = [NSString stringWithFormat:@"Fallout 3 iOS 0.7.0\n%@\n%@\nSynthetic probe only", weakSelf.runtimeStatus, result];
+        FO3ProbeView *view=weakSelf;
+        view.framePending=NO;
+        view.performance.lastFrameMs=(CACurrentMediaTime()-start)*1000.0;
+        view.performance.graphicsResult=result;
+        if([result hasSuffix:@"passed"])view.performance.completedFrames++;
+        if(![result hasSuffix:@"passed"]) view.lastDrawableSize=CGSizeZero;
+        view.status.text = [NSString stringWithFormat:@"Fallout 3 iOS 0.8.0\n%@\n%@\nSynthetic probe only", weakSelf.runtimeStatus, result];
     }];
 }
 @end
@@ -66,6 +94,7 @@
 @property(nonatomic,strong) UIButton *videoButton;
 @property(nonatomic,strong) UIButton *controlsButton;
 @property(nonatomic,strong) UIButton *preflightButton;
+@property(nonatomic,strong) UIButton *performanceButton;
 @property(nonatomic,strong) UILabel *mediaStatus;
 @property(nonatomic,assign) BOOL pickingVideo;
 @end
@@ -101,6 +130,7 @@
     self.videoButton=[self mediaButton:@"Video" action:@selector(pickVideo)];
     self.controlsButton=[self mediaButton:@"Controls" action:@selector(openControls)];
     self.preflightButton=[self mediaButton:@"Boot check" action:@selector(checkBoot)];
+    self.performanceButton=[self mediaButton:@"Metrics" action:@selector(showPerformance)];
     [self.view addSubview:self.mediaStatus];
 }
 - (UIButton *)mediaButton:(NSString *)title action:(SEL)action {
@@ -111,6 +141,31 @@
     [b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:b];
     return b;
+}
+- (void)didReceiveMemoryWarning {
+    [super didReceiveMemoryWarning];
+    ((FO3ProbeView *)self.view).performance.memoryWarnings++;
+    [self.media stop];
+}
+- (void)showPerformance {
+    FO3ProbeView *v=(FO3ProbeView *)self.view;
+    id<MTLDevice> device=((CAMetalLayer *)v.layer).device;
+    NSString *summary=[v.performance summaryForDevice:device.name scale:v.renderScale metalBytes:device.currentAllocatedSize];
+    if(self.gameData && self.importButton.enabled){
+        NSString *root=[self.gameData runtimeEnvironment][@"FNV_ROOT"];
+        NSURL *url=[NSURL fileURLWithPath:[[root stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"Logs/Performance.plist"]];
+        NSError *error=nil;
+        BOOL saved=[[v.performance reportForDevice:device.name scale:v.renderScale metalBytes:device.currentAllocatedSize] writeToURL:url error:&error];
+        summary=[summary stringByAppendingString:saved?@"\nReport saved":@"\nReport could not be saved"];
+    }
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Performance probe" message:summary preferredStyle:UIAlertControllerStyleAlert];
+    for(NSNumber *value in @[@0.5,@0.75,@1.0]){
+        [alert addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:@"Render scale %.0f%%",value.doubleValue*100] style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
+            (void)action;v.renderScale=value.doubleValue;[v invalidateFrame];
+        }]];
+    }
+    [alert addAction:[UIAlertAction actionWithTitle:@"Close" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 - (void)checkBoot {
     if(!self.gameData||!self.importButton.enabled)return;
@@ -179,8 +234,8 @@
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     CGRect safe = UIEdgeInsetsInsetRect(self.view.bounds,self.view.safeAreaInsets);
-    CGFloat width=(CGRectGetWidth(safe)-30)/5;
-    NSArray *buttons=@[self.importButton,self.audioButton,self.videoButton,self.controlsButton,self.preflightButton];
+    CGFloat width=(CGRectGetWidth(safe)-35)/6;
+    NSArray *buttons=@[self.importButton,self.audioButton,self.videoButton,self.controlsButton,self.preflightButton,self.performanceButton];
     for(NSUInteger i=0;i<buttons.count;i++) ((UIButton *)buttons[i]).frame=CGRectMake(CGRectGetMinX(safe)+5+i*(width+5),CGRectGetMinY(safe)+4,width,40);
     [self.importButton setTitle:@"Import game" forState:UIControlStateNormal];
     self.mediaStatus.frame=CGRectMake(CGRectGetMinX(safe)+8,CGRectGetMaxY(safe)-80,CGRectGetWidth(safe)-16,30);

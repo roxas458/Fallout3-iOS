@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <errno.h>
 #include <sys/mman.h>
+#include <mach/mach_time.h>
 
 #ifdef RT_FIXED_MEM
 #error The iOS runtime requires a relocatable guest mapping
@@ -74,6 +75,7 @@ int fo3_runtime_probe(char *message, size_t capacity) {
     MEM = mapping;
     CPU cpu = {0};
     unsigned passed = 0;
+    double dispatchMs=0;
     const char *failure = NULL;
 #define CHECK(expr, name) do { if (!(expr)) { failure = name; goto done; } ++passed; } while (0)
     // Only touch a few pages: virtual reservation is not a physical 4 GiB allocation.
@@ -97,13 +99,17 @@ int fo3_runtime_probe(char *message, size_t capacity) {
     p = grealloc(p, 4096);
     CHECK(p != 0 && gsize(p) == 4096 && LDM(p, 4) == 0xfeed1234u, "Guest heap reallocation");
     gfree(p);
+    uint64_t start=mach_absolute_time();
+    for(unsigned i=0;i<100000;i++) rt_call(&cpu,rt_fn_addr[0]);
+    mach_timebase_info_data_t tb;
+    if(mach_timebase_info(&tb)==KERN_SUCCESS && tb.denom) dispatchMs=(mach_absolute_time()-start)*(double)tb.numer/tb.denom/1e6;
     CHECK(expect_trap(&cpu, 0x03000000u), "Uncompiled address trap");
     CHECK(expect_trap(&cpu, IMPORT_THUNK_BASE), "Unbound import trap");
 done:
     MEM = NULL;
     if (munmap(mapping, span) != 0 && !failure) failure = "Guest VM release";
     if (failure) snprintf(message, capacity, "Runtime probe failed: %s (%u/9)", failure, passed);
-    else snprintf(message, capacity, "ARM64 runtime: %u/9 checks passed (synthetic only)", passed);
+    else snprintf(message, capacity, "ARM64 runtime: %u/9; 100k fixture calls %.2f ms", passed, dispatchMs);
     return failure == NULL;
 #undef CHECK
 }

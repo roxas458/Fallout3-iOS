@@ -1,4 +1,4 @@
-# Fallout 3 iOS — 0.7.0 Gameplay Compatibility
+# Fallout 3 iOS — 0.8.0 Performance & Integration
 
 Experimental iOS platform target for MacBeth's Fallout 3 static recompilation pipeline.
 This milestone is a standalone native UIKit/Metal smoke-test application, not a playable game.
@@ -154,3 +154,32 @@ still needs the full Win32 shim tables, TLS/thread setup, renderer integration,
 audio/input lifecycle, filesystem binding and verified AOT coverage without
 the JIT fallback. No main menu, quests or DLC gameplay have been validated.
 Apple SDK and device compilation are pending; no build was started.
+
+
+## Performance & integration (0.8.0)
+The probe uses a compact binary-search dispatch mode selected only by the iOS
+build flag FO3_IOS_COMPACT_DISPATCH. It avoids reserving the desktop's
+(DISP_HI-DISP_LO)*4 = 50 MiB direct lookup table. This is virtual allocation
+avoided, not a measured physical-memory saving; full-game dispatch speed needs
+benchmarking before choosing a shipping mode. The upstream default is unchanged.
+The runtime probe adds a bounded 100,000-call timing sample.
+
+Metal reuses its tiny offscreen test target/readback buffer, skips redundant
+same-size layout renders and limits the diagnostic drawable to selectable
+50/75/100% native resolution (75% default). The Metrics button reports process
+physical footprint when available, remaining process memory, Metal allocation,
+thermal/low-power state, startup and command-completion durations and memory
+warnings. It can write a local Performance.plist. Completion time includes
+queueing and main-thread callback scheduling, not just GPU execution.
+These are synthetic workloads, not Fallout 3 FPS or performance presets for a
+working game. Memory-warning handling stops diagnostic audio. No game code
+is executed and no new iOS build has been started.
+
+Run portable checks before the next iOS build:
+```sh
+bash ios/test-host.sh
+```
+The script checks the PE parser, touch state adapter and script syntax.
+The production host, AOT linking, Win32 imports, real D3D9 backend and game
+lifecycle remain integration blockers. Next build is a platform validation
+build, not a playable release.
