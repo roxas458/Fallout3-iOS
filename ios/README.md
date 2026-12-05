@@ -1,4 +1,4 @@
-# Fallout 3 iOS — 0.3.0 Metal Graphics Integration
+# Fallout 3 iOS — 0.4.0 Game Data & File System
 
 Experimental iOS platform target for MacBeth's Fallout 3 static recompilation pipeline.
 This milestone is a standalone native UIKit/Metal smoke-test application, not a playable game.
@@ -68,3 +68,24 @@ textures, shader cache and all real-game shaders still require porting/validatio
 The desktop renderer has optional frame generation, MetalFX and recording
 dependencies; none are included in this minimal mobile target. No macOS dylib
 is linked. Compile and device tests are pending.
+
+
+## Game data (0.4.0)
+Choose the installation folder containing Fallout3.exe and Data in the Files
+document picker. The import is local only, uses security-scoped access and
+file coordination, copies the executable, Data tree and optional
+Fallout_default.ini into a staging directory, then validates and replaces the
+previous installation. Unknown executable SHA-256 identities are rejected.
+Case-insensitive filename lookup, regular-file checks, ESM/ESP TES4 and BSA
+magic checks, and DLC master presence are implemented. The import does not
+parse archive records or prove complete DLC compatibility. Missing DLC masters
+are reported, not fatal. No assets or generated game code are uploaded.
+
+Application Support/Fallout3/Game contains the imported installation.
+UserDocuments/My Games/Fallout3/Saves and LocalAppData/Fallout3 are independent
+of the import; runtimeEnvironment exposes FNV_ROOT, FNV_USER_DIR,
+FNV_SAVES_DIR and FNV_PROFILE_INI_DIR matching the existing desktop shims.
+These paths are not yet bound to an executing game. No live INI or save
+serialization is implemented at this milestone. Imported game data is marked
+excluded from device backup on best effort. A replacement needs space for
+both installations. Device/provider import tests and Xcode compilation pending.

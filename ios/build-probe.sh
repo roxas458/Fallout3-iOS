@@ -13,9 +13,10 @@ xcrun --sdk iphoneos clang "${FLAGS[@]}" -std=gnu11 -c "$R/rt_dispatch.c" -o "$O
 xcrun --sdk iphoneos clang "${FLAGS[@]}" -std=gnu11 -c "$R/host/gheap.c" -o "$OBJ/heap.o"
 xcrun --sdk iphoneos clang "${FLAGS[@]}" -std=gnu11 -fno-fast-math -c "$R/host/sm2msl.c" -o "$OBJ/shaders.o"
 xcrun --sdk iphoneos clang "${FLAGS[@]}" -fobjc-arc -c "$ROOT/ios/GraphicsProbe.m" -o "$OBJ/graphics.o"
+xcrun --sdk iphoneos clang "${FLAGS[@]}" -fobjc-arc -c "$ROOT/ios/GameData.m" -o "$OBJ/gamedata.o"
 xcrun --sdk iphoneos clang "${FLAGS[@]}" -fobjc-arc -c "$ROOT/ios/PlatformProbe.m" -o "$OBJ/platform.o"
-xcrun --sdk iphoneos clang "${FLAGS[@]}" "$OBJ/platform.o" "$OBJ/runtime.o" "$OBJ/dispatch.o" "$OBJ/heap.o" "$OBJ/graphics.o" "$OBJ/shaders.o" \
-  -framework UIKit -framework Metal -framework QuartzCore -o "$APP/Fallout3Probe"
+xcrun --sdk iphoneos clang "${FLAGS[@]}" "$OBJ/platform.o" "$OBJ/runtime.o" "$OBJ/dispatch.o" "$OBJ/heap.o" "$OBJ/graphics.o" "$OBJ/shaders.o" "$OBJ/gamedata.o" \
+  -framework UIKit -framework Metal -framework QuartzCore -framework Foundation -framework UniformTypeIdentifiers -o "$APP/Fallout3Probe"
 cp "$ROOT/ios/Info.plist" "$APP/Info.plist"
 plutil -lint "$APP/Info.plist"
 xcrun vtool -show-build "$APP/Fallout3Probe"
