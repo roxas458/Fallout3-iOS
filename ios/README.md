@@ -1,4 +1,4 @@
-# Fallout 3 iOS — 0.1.0 Project Foundation
+# Fallout 3 iOS — 0.2.0 ARM64 Runtime Migration
 
 Experimental iOS platform target for MacBeth's Fallout 3 static recompilation pipeline.
 This milestone is a standalone native UIKit/Metal smoke-test application, not a playable game.
@@ -35,3 +35,19 @@ No game files are needed for this probe.
 1.0: release only after gameplay and DLC verification.
 
 Do not infer game compatibility from a successful probe build.
+
+## Runtime migration (0.2.0)
+The probe now links the actual upstream rt_dispatch.c and host/gheap.c with
+an ARM64 synthetic guest function table, using the existing relative
+FNVGuestMemory mapping. Nine device-side checks cover 32-bit virtual addresses,
+compiled dispatch, x87 conversion, CPUID, monotonic ticks, heap allocation and
+reallocation, and traps on missing code/imports. The probe runs once at startup.
+Its 4 GiB mapping is virtual, and only a few pages are touched. Device mapping
+availability and iOS memory limits still need validation.
+
+The stock Unicorn fallback is deliberately not linked. Unknown guest functions
+trap, not silently succeed; additional AOT coverage or an iOS-compatible
+non-JIT interpreter is required if Fallout 3 reaches missing functions.
+This milestone does not link the PE loader, production Win32 import table,
+or generated game code. The upstream desktop launcher, shims and installer are
+unchanged. Full iOS compile, signing and device checks remain pending.

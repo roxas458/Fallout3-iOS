@@ -2,12 +2,18 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP="$ROOT/build/ios-probe/Fallout3Probe.app"
+OBJ="$ROOT/build/ios-probe/obj"
 SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
-mkdir -p "$APP"
-xcrun --sdk iphoneos clang -target arm64-apple-ios16.0 -isysroot "$SDK" \
-  -fobjc-arc -Wall -Wextra -Wno-unused-parameter \
-  "$ROOT/ios/PlatformProbe.m" -framework UIKit -framework Metal -framework QuartzCore \
-  -o "$APP/Fallout3Probe"
+R="$ROOT/upstream/recomp"
+mkdir -p "$APP" "$OBJ"
+FLAGS=(-target arm64-apple-ios16.0 -isysroot "$SDK" -O2 -Wall -Wextra -Wno-unused-parameter -DFNV_GAME_FALLOUT3 -I"$R" -I"$ROOT/macos")
+# Deliberately omit RT_FIXED_MEM, RT_NO_TSO and Unicorn fallback.
+xcrun --sdk iphoneos clang "${FLAGS[@]}" -std=gnu11 -c "$ROOT/ios/RuntimeProbe.c" -o "$OBJ/runtime.o"
+xcrun --sdk iphoneos clang "${FLAGS[@]}" -std=gnu11 -c "$R/rt_dispatch.c" -o "$OBJ/dispatch.o"
+xcrun --sdk iphoneos clang "${FLAGS[@]}" -std=gnu11 -c "$R/host/gheap.c" -o "$OBJ/heap.o"
+xcrun --sdk iphoneos clang "${FLAGS[@]}" -fobjc-arc -c "$ROOT/ios/PlatformProbe.m" -o "$OBJ/platform.o"
+xcrun --sdk iphoneos clang "${FLAGS[@]}" "$OBJ/platform.o" "$OBJ/runtime.o" "$OBJ/dispatch.o" "$OBJ/heap.o" \
+  -framework UIKit -framework Metal -framework QuartzCore -o "$APP/Fallout3Probe"
 cp "$ROOT/ios/Info.plist" "$APP/Info.plist"
 plutil -lint "$APP/Info.plist"
 xcrun vtool -show-build "$APP/Fallout3Probe"

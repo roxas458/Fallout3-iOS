@@ -1,10 +1,12 @@
 #import <UIKit/UIKit.h>
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
+#include "RuntimeProbe.h"
 
 @interface FO3ProbeView : UIView
 @property(nonatomic,strong) id<MTLCommandQueue> queue;
 @property(nonatomic,strong) UILabel *status;
+@property(nonatomic,copy) NSString *runtimeStatus;
 @end
 
 @implementation FO3ProbeView
@@ -16,11 +18,14 @@
         metal.pixelFormat = MTLPixelFormatBGRA8Unorm;
         metal.framebufferOnly = YES;
         self.queue = [metal.device newCommandQueue];
+        char runtimeMessage[256];
+        fo3_runtime_probe(runtimeMessage, sizeof runtimeMessage);
+        self.runtimeStatus = [NSString stringWithUTF8String:runtimeMessage];
         self.status = [UILabel new];
         self.status.textColor = UIColor.whiteColor;
         self.status.textAlignment = NSTextAlignmentCenter;
         self.status.numberOfLines = 0;
-        self.status.text = self.queue ? @"Fallout 3 iOS 0.1.0\nMetal device ready — testing surface" : @"Metal unavailable";
+        self.status.text = self.queue ? @"Fallout 3 iOS 0.2.0\nMetal device ready — testing surface" : @"Metal unavailable";
         [self addSubview:self.status];
     }
     return self;
@@ -49,7 +54,7 @@
     [buffer addCompletedHandler:^(id<MTLCommandBuffer> completed) {
         BOOL success = completed.status == MTLCommandBufferStatusCompleted;
         dispatch_async(dispatch_get_main_queue(), ^{
-            weakSelf.status.text = success ? @"Fallout 3 iOS 0.1.0\nMetal clear pass completed\nPlatform probe only — no game runtime" : @"Metal clear pass failed";
+            weakSelf.status.text = success ? [NSString stringWithFormat:@"Fallout 3 iOS 0.2.0\nMetal clear pass completed\n%@\nPlatform probe only", weakSelf.runtimeStatus] : [NSString stringWithFormat:@"Metal clear pass failed\n%@", weakSelf.runtimeStatus];
         });
     }];
     [buffer commit];
