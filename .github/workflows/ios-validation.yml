@@ -5,6 +5,10 @@ on:
     branches: [main]
     paths:
       - 'ios/**'
+      - 'upstream/recomp/**'
+      - 'macos/FNV*.h'
+      - 'macos/FNV*.c'
+      - 'macos/FNV*.m'
       - '.github/workflows/ios-validation.yml'
 permissions:
   contents: read
@@ -14,7 +18,7 @@ concurrency:
 jobs:
   validation:
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -30,6 +34,19 @@ jobs:
         run: bash ios/build-probe.sh
       - name: Verify and package diagnostic application
         run: bash ios/package-probe.sh
+      - name: Compile and link native game host fixture
+        run: bash ios/build-native-host.sh
+      - name: Upload native host fixture
+        uses: actions/upload-artifact@v4
+        with:
+          name: Fallout3-iOS-0.10.0-native-host-fixture
+          path: |
+            build/ios-native-host/Fallout3NativeHost-0.10.0-fixture-unsigned.ipa
+            build/ios-native-host/platform.txt
+            build/ios-native-host/dependencies.txt
+            build/ios-native-host/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
       - name: Upload unsigned device probe
         uses: actions/upload-artifact@v4
         with:

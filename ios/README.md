@@ -1,4 +1,4 @@
-# Fallout 3 iOS — 0.9.2 Device Runtime Validation
+# Fallout 3 iOS — 0.10.0 Native Game Runtime Integration
 
 Experimental iOS platform target for MacBeth's Fallout 3 static recompilation pipeline.
 This milestone is a standalone native UIKit/Metal smoke-test application, not a playable game.
@@ -235,3 +235,42 @@ can confirm audible sound and actual video playback. Observations not seen
 are not proof of failure. No game code is executed.
 See ios/DEVICE_TEST.md. The CI runner remains macos-15. Actual device signing,
 installation and validation are pending.
+
+
+## Native game host (0.10.0)
+The 0.9.2 platform probe built successfully (run 47608603349). A separate
+native-host target now compiles and attempts to link the original MacBeth
+host.c, rt_dispatch, actual Win32 shim tables, thread/TEB and heap machinery,
+Direct3D 9 legacy Metal renderer and AVFoundation audio/video components.
+It excludes the JIT fallback, desktop dynamic mtld3d backend and frame
+generation. The iOS CAMetalLayer is supplied by UIKit; desktop displaySync
+is not used. The native-host renderer selects three 32 MiB upload rings,
+aborting rather than silently wrapping on overflow. Full-game performance
+and ring capacity are not validated.
+
+Public build: bash ios/build-native-host.sh
+The resulting unsigned fixture IPA uses an original 1 KiB PE32 image,
+real import binding and a compiled ARM64 entry that calls two real Win32
+shims through IAT (GetCurrentProcessId/GetCurrentThreadId). The tester taps
+Run native host fixture once per process. No Fallout 3 executable/code/assets
+are in the public target, and CI does not execute this iPhoneOS application.
+
+Private local build on a Mac with full Xcode, after preparing owner-local
+AOT inputs via build-aot.py:
+```sh
+bash ios/build-native-host.sh --private-aot /private/aot --out /private/new-native-host
+```
+The private target verifies the static archive identity and hashes, links
+the actual generated entry table instead of the fixture and checks the
+imported Fallout3.exe hash and entry before attempting fnv_run_game.
+Normal Apple device signing is required. There is deliberately no public
+workflow for generated proprietary inputs. A single boot attempt is
+experimental; the original host may trap, exit or crash and cannot safely
+restart in-process. Reopen the app to retry. No successful boot has been
+observed. The previous diagnostic app remains separate.
+
+Remaining blockers include validating the full new linker target, device
+execution, real guest input overlay, missing imports and TLS callback
+coverage, lifecycle/worker teardown, licensed local AOT inputs, Vorbis
+codecs (not linked), local Bink conversion, Steam integration and actual
+menu/gameplay. No assertion of working Fallout 3 is made.

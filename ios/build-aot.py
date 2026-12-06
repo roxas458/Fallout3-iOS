@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Build a private ARM64 static archive from verified local MacBeth translation inputs.
-Does not link or distribute game code; the production iOS host is not ready."""
+Builds a private archive only. Use build-native-host.sh --private-aot for experimental linking; never publish game code."""
 import argparse
 import hashlib
 import json
