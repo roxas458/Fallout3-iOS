@@ -1,6 +1,7 @@
 #include "HostFixture.h"
 #include "host.h"
 #include "RenderFixture.h"
+#include "InputFixture.h"
 #include <stdlib.h>
 #include <unistd.h>
 #include <string.h>
@@ -35,7 +36,8 @@ void fo3_host_fixture_bytes(uint8_t f[FO3_FIXTURE_SIZE]){
 }
 static unsigned passed;
 static const char *failure="not run";
-static int render_result=-1;
+static int render_result=-1,input_result=-1;
+int fo3_host_fixture_input_result(void){return input_result;}
 int fo3_host_fixture_render_result(void){return render_result;}
 static uint32_t invoke(CPU *c,unsigned index,const uint32_t *args,unsigned n,int *ok){
     uint32_t sp=REG(c,R_ESP),callsp=sp-4*(n+1);
@@ -68,6 +70,7 @@ static void entry(CPU *c){
     CHECK(heap&&p&&G32(p)==0x456789abu&&CALL(FREE,heap,0u,p)==1,"guest heap");
     uint32_t event=CALL(EVENT,0u,1u,0u,0u);
     CHECK(event&&CALL(WAIT,event,0u)==258u&&CALL(SET,event)==1&&CALL(WAIT,event,0u)==0&&CALL(RESET,event)==1&&CALL(WAIT,event,0u)==258u&&CALL(CLOSE,event)==1,"event synchronization");
+    input_result=fo3_input_fixture(c);
     if(getenv("FO3_RENDER_FIXTURE"))render_result=fo3_render_fixture(c);
     failure="none";RET(c,0,0);
 #undef CHECK

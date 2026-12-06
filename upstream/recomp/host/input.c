@@ -67,6 +67,18 @@ void input_mouse_move(int dx, int dy) {
     if (dy) push(1, 4, (uint32_t)dy);
     pthread_mutex_unlock(&lk);
 }
+void input_discard_motion(void) {
+    pthread_mutex_lock(&lk);
+    mdx=mdy=mdz=0;
+    // Compact the mouse queue in place without dropping button releases.
+    int read=qh[1],write=qh[1];
+    while(read!=qt[1]){
+        Ev event=q[1][read];read=(read+1)%QN;
+        if(event.ofs>=12){q[1][write]=event;write=(write+1)%QN;}
+    }
+    qt[1]=write;
+    pthread_mutex_unlock(&lk);
+}
 void input_mouse_wheel(int dz) { pthread_mutex_lock(&lk); mdz += dz; push(1, 8, (uint32_t)dz); pthread_mutex_unlock(&lk); }
 void input_mouse_button(int b, int down) {
     if (b < 0 || b > 7) return;

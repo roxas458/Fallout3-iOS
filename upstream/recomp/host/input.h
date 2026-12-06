@@ -21,3 +21,6 @@ int input_take_dump_request(void);
 uint32_t input_map_vk(uint32_t code, uint32_t map_type);
 int input_vk_down(int vk);
 int input_vk_to_char(int vk, int shift);
+
+// Drop relative motion accumulated before a focus/mode change; keep button events.
+void input_discard_motion(void);

@@ -1,6 +1,7 @@
 #include "HostFixture.h"
 #include "PEImage.h"
 #include "BootAudit.h"
+#include "InputFixture.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -44,6 +45,7 @@ int main(void){
     char *args[]={(char *)"fo3-host-test",path,NULL};
     int rc=fnv_run_game(2,args);
     printf("Native host fixture: %u/%d groups; failure=%s; host=%d\n",fo3_host_fixture_passed(),FO3_FIXTURE_CHECKS,fo3_host_fixture_failure(),rc);
+    printf("Native input fixture: %d/6; failure=%s\n",fo3_host_fixture_input_result(),fo3_input_fixture_failure());
     unlink(path);rmdir(dir);
-    return rc||!fo3_host_fixture_result()?1:0;
+    return rc||!fo3_host_fixture_result()||fo3_host_fixture_input_result()!=6?1:0;
 }

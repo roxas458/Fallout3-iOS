@@ -89,6 +89,7 @@ compile "$ROOT/ios/PEImage.c" -std=gnu11
 compile "$ROOT/ios/BootAudit.c" -std=gnu11
 compile "$ROOT/ios/BCDecode.c" -std=c11
 compile "$ROOT/ios/RenderTelemetry.c" -std=c11
+compile "$ROOT/ios/TouchInput.c" -std=gnu11
 if [[ $CLI -eq 0 ]]; then
     compile "$ROOT/ios/GameData.m" -fobjc-arc
     compile "$ROOT/ios/GameEnvironment.m" -fobjc-arc
@@ -97,12 +98,15 @@ if [[ $CLI -eq 1 ]]; then
     compile "$ROOT/ios/NativeHostCLI.c" -std=gnu11
 else
     compile "$ROOT/ios/NativeHostApp.m" -fobjc-arc
+    compile "$ROOT/ios/TouchController.m" -fobjc-arc
+    compile "$ROOT/ios/GameplayOverlay.m" -fobjc-arc
 fi
 if [[ $PRIVATE -eq 1 ]]; then
     objects+=("$AOT/libFallout3AOT.a")
 else
     compile "$ROOT/ios/HostFixture.c" -std=gnu11
     compile "$ROOT/ios/RenderFixture.c" -std=gnu11
+    compile "$ROOT/ios/InputFixture.c" -std=gnu11
 fi
 if [[ -n "${FO3_CODEC_PREFIX:-}" ]]; then
     objects+=("$CODEC/lib/libvorbisfile.a" "$CODEC/lib/libvorbis.a" "$CODEC/lib/libogg.a")
@@ -125,7 +129,7 @@ if [[ $CLI -eq 1 ]]; then
 fi
 echo "Link native iOS host"
 xcrun --sdk "$PLATFORM" clang "${FLAGS[@]}" "${objects[@]}" \
-  -framework UIKit -framework CoreGraphics -framework Foundation -framework QuartzCore \
+  -framework UIKit -framework GameController -framework CoreGraphics -framework Foundation -framework QuartzCore \
   -framework Metal -framework MetalFX -framework ImageIO -framework UniformTypeIdentifiers \
   -framework AVFoundation -framework AVKit -framework AudioToolbox -framework CoreMedia -framework CoreVideo \
   -o "$APP/Fallout3NativeHost"
@@ -142,8 +146,8 @@ if [[ $PRIVATE -eq 0 ]]; then
     mkdir "$STAGE/Payload"; ditto "$APP" "$STAGE/Payload/Fallout3NativeHost.app"
     BIN="$STAGE/Payload/Fallout3NativeHost.app/Fallout3NativeHost"
     if codesign -dv "$BIN" >/dev/null 2>&1; then codesign --remove-signature "$BIN"; fi
-    IPA="$OUT/Fallout3NativeHost-0.13.0-fixture-unsigned.ipa"; rm -f "$IPA"
+    IPA="$OUT/Fallout3NativeHost-0.14.0-fixture-unsigned.ipa"; rm -f "$IPA"
     ditto -c -k --keepParent "$STAGE/Payload" "$IPA"; unzip -tq "$IPA"
-    (cd "$OUT" && shasum -a 256 Fallout3NativeHost-0.13.0-fixture-unsigned.ipa > SHA256SUMS.txt)
+    (cd "$OUT" && shasum -a 256 Fallout3NativeHost-0.14.0-fixture-unsigned.ipa > SHA256SUMS.txt)
 fi
 echo "Native host output: $APP; no device execution verified"

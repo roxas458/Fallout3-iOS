@@ -11,3 +11,6 @@ void fo3_touch_look(float dx,float dy,float sensitivity);
 void fo3_touch_action(FO3Action action,int pressed);
 void fo3_touch_reset(void);
 int fo3_touch_selftest(void);
+
+// Switch to arrow keys and Enter for menu navigation, releasing previous controls.
+void fo3_touch_menu_mode(int enabled);

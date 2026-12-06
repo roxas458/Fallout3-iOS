@@ -4,6 +4,7 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <CommonCrypto/CommonDigest.h>
 #import "NativeSurface.h"
+#import "GameplayOverlay.h"
 #import "GameData.h"
 #import "GameEnvironment.h"
 #import "FNVNativeMedia.h"
@@ -19,6 +20,7 @@
 #else
 #include "HostFixture.h"
 #include "RenderFixture.h"
+#include "InputFixture.h"
 #endif
 extern int fnv_run_game(int argc,char **argv);
 extern int rt_has_fn(uint32_t address);
@@ -32,7 +34,7 @@ static NSURL *bootJournal(void){
 void fo3_native_host_stage(const char *stage,uint32_t value){
     @autoreleasepool {
         NSURL *url=bootJournal();if(!url)return;
-        NSDictionary *r=@{@"version":@"0.13.0",@"stage":[NSString stringWithUTF8String:stage],@"value":@(value),@"time":NSDate.date};
+        NSDictionary *r=@{@"version":@"0.14.0",@"stage":[NSString stringWithUTF8String:stage],@"value":@(value),@"time":NSDate.date};
         [r writeToURL:url error:NULL];
     }
 }
@@ -53,12 +55,15 @@ void fo3_native_host_stage(const char *stage,uint32_t value){
 @property(nonatomic,copy) NSDictionary *environmentResult;
 @property(nonatomic,strong) FO3GameData *gameData;
 @property(nonatomic,assign) BOOL started;
+@property(nonatomic,assign) BOOL guestRunning;
+@property(nonatomic,strong) FO3GameplayOverlay *controls;
 @end
 @implementation FO3NativeController
 - (void)viewDidLoad{
     [super viewDidLoad];self.view.backgroundColor=UIColor.blackColor;
     self.surfaceView=[FO3NativeView new];[self.view addSubview:self.surfaceView];
     fo3_install_surface((CAMetalLayer *)self.surfaceView.layer);
+    self.controls=[[FO3GameplayOverlay alloc] initWithFrame:CGRectZero];[self.view addSubview:self.controls];
     self.status=[UILabel new];self.status.textColor=UIColor.whiteColor;self.status.numberOfLines=0;self.status.textAlignment=NSTextAlignmentCenter;
     self.start=[UIButton buttonWithType:UIButtonTypeSystem];[self.start addTarget:self action:@selector(startHost) forControlEvents:UIControlEventTouchUpInside];
 #ifdef FO3_PRIVATE_AOT
@@ -69,7 +74,7 @@ void fo3_native_host_stage(const char *stage,uint32_t value){
     self.importButton.enabled=self.gameData!=nil;self.start.enabled=self.gameData!=nil;
     [self.start setTitle:@"Experimental game boot (once)" forState:UIControlStateNormal];
 #else
-    self.status.text=@"Native host 0.13.0 — original synthetic PE and Win32 import test only. No game code.";
+    self.status.text=@"Native host 0.14.0 — original synthetic PE and Win32 import test only. No game code.";
     [self.start setTitle:@"Run native host fixture" forState:UIControlStateNormal];
 #endif
     NSDictionary *last=[NSDictionary dictionaryWithContentsOfURL:bootJournal()];
@@ -84,9 +89,10 @@ void fo3_native_host_stage(const char *stage,uint32_t value){
 - (void)viewDidLayoutSubviews{
     [super viewDidLayoutSubviews];self.surfaceView.frame=self.view.bounds;
     CGRect r=UIEdgeInsetsInsetRect(self.view.bounds,self.view.safeAreaInsets);
+    self.controls.frame=CGRectMake(CGRectGetMinX(r),CGRectGetMinY(r)+36,CGRectGetWidth(r),MAX(1,CGRectGetHeight(r)-36));
     self.status.frame=CGRectMake(CGRectGetMinX(r)+12,CGRectGetMinY(r)+8,CGRectGetWidth(r)-24,64);
     self.start.frame=CGRectMake(CGRectGetMinX(r)+12,CGRectGetMaxY(r)-48,CGRectGetWidth(r)-24,44);
-    self.reportButton.frame=CGRectMake(CGRectGetMaxX(r)-150,CGRectGetMinY(r)+76,140,38);
+    self.reportButton.frame=self.guestRunning?CGRectMake(CGRectGetMaxX(r)-144,CGRectGetMinY(r),140,34):CGRectMake(CGRectGetMaxX(r)-150,CGRectGetMinY(r)+76,140,38);
     self.importButton.frame=CGRectMake(CGRectGetMinX(r)+12,CGRectGetMaxY(r)-96,CGRectGetWidth(r)-24,44);
 }
 - (void)showBootReport{
@@ -94,13 +100,14 @@ void fo3_native_host_stage(const char *stage,uint32_t value){
     NSMutableDictionary *report=[@{@"lastStage":last,@"imports":self.auditResult?:@{},@"environment":self.environmentResult?:@{},@"menuVerified":@NO} mutableCopy];
     FO3RenderStats r=fo3_render_stats();
     report[@"render"]=@{@"submitted":@(r.submissions),@"gpuCompleted":@(r.completed),@"gpuFailed":@(r.failed),@"presented":@(r.presented),@"withoutDrawable":@(r.without_drawable),@"decodedLevels":@(r.decoded_textures),@"textureFailures":@(r.texture_failures),@"peakUploadBytes":@(r.peak_upload)};
+    report[@"input"]=[self.controls inputReport];
     NSString *summary=[report description];
     UIActivityViewController *share=[[UIActivityViewController alloc] initWithActivityItems:@[summary] applicationActivities:nil];
     share.popoverPresentationController.sourceView=self.reportButton;share.popoverPresentationController.sourceRect=self.reportButton.bounds;
     [self presentViewController:share animated:YES completion:nil];
 }
-- (void)inactive:(NSNotification *)note{(void)note;fo3_surface_active(NO);if(self.started)fnv_media_active(0);}
-- (void)active:(NSNotification *)note{(void)note;fo3_surface_active(YES);if(self.started)fnv_media_active(1);}
+- (void)inactive:(NSNotification *)note{(void)note;[self.controls endInput];fo3_surface_active(NO);if(self.started)fnv_media_active(0);}
+- (void)active:(NSNotification *)note{(void)note;fo3_surface_active(YES);if(self.started)fnv_media_active(1);if(self.guestRunning)[self.controls beginInput];}
 - (void)dealloc{[NSNotificationCenter.defaultCenter removeObserver:self];}
 #ifdef FO3_PRIVATE_AOT
 - (void)importFolder{
@@ -173,15 +180,22 @@ void fo3_native_host_stage(const char *stage,uint32_t value){
             fo3_native_host_stage("preflight-accepted",audit.missing);
             dispatch_async(dispatch_get_main_queue(),^{self.status.text=[NSString stringWithFormat:@"Native host running… %u/%u static imports resolved",audit.resolved,info.imports];});
             char *argv[]={(char *)"Fallout3NativeHost",(char *)exe.fileSystemRepresentation,NULL};
+#ifdef FO3_PRIVATE_AOT
+            dispatch_async(dispatch_get_main_queue(),^{
+                self.guestRunning=YES;self.start.hidden=YES;self.importButton.hidden=YES;
+                self.status.hidden=YES;[self.view setNeedsLayout];
+                if(UIApplication.sharedApplication.applicationState==UIApplicationStateActive)[self.controls beginInput];
+            });
+#endif
             int rc=fnv_run_game(2,argv);
 #ifdef FO3_PRIVATE_AOT
             NSString *result=[NSString stringWithFormat:@"Guest entry returned, host status %d. This does not certify gameplay.",rc];
 #else
             NSString *result=[NSString stringWithFormat:@"%@: %u/%d native host checks\nFailure: %s · host status %d",rc==0&&fo3_host_fixture_result()?@"PASS":@"FAIL",fo3_host_fixture_passed(),FO3_FIXTURE_CHECKS,fo3_host_fixture_failure(),rc];
-            result=[result stringByAppendingFormat:@"\nD3D9: %s (%d)",fo3_render_fixture_detail(),fo3_host_fixture_render_result()];
+            result=[result stringByAppendingFormat:@"\nD3D9: %s (%d) · Input: %d/6",fo3_render_fixture_detail(),fo3_host_fixture_render_result(),fo3_host_fixture_input_result()];
             [NSFileManager.defaultManager removeItemAtPath:exe.stringByDeletingLastPathComponent error:NULL];
 #endif
-            dispatch_async(dispatch_get_main_queue(),^{self.status.text=result;});
+            dispatch_async(dispatch_get_main_queue(),^{self.guestRunning=NO;[self.controls endInput];self.status.hidden=NO;self.status.text=result;});
         }
     });
 }

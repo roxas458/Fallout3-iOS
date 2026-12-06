@@ -1,4 +1,5 @@
 #import "TouchController.h"
+#import "TouchSurface.h"
 #import <GameController/GameController.h>
 #include "TouchInput.h"
 #include "input.h"
@@ -9,15 +10,6 @@
 static int16_t axis(float x) { return (int16_t)lrintf(fmaxf(-1,fminf(1,x))*32767); }
 static uint8_t trigger(float x) { return (uint8_t)lrintf(fmaxf(0,fminf(1,x))*255); }
 
-@interface FO3TouchSurface : UIView
-@property(nonatomic,strong) UITouch *moveTouch;
-@property(nonatomic,strong) UITouch *lookTouch;
-@property(nonatomic,strong) NSMapTable<UITouch *,NSNumber *> *actionTouches;
-@property(nonatomic,assign) CGPoint movePoint;
-@property(nonatomic,assign) CGPoint lookPoint;
-@property(nonatomic,assign) float sensitivity;
-- (void)reset;
-@end
 @implementation FO3TouchSurface
 - (instancetype)initWithFrame:(CGRect)frame {
     if ((self=[super initWithFrame:frame])) {
@@ -33,7 +25,7 @@ static uint8_t trigger(float x) { return (uint8_t)lrintf(fmaxf(0,fminf(1,x))*255
 - (CGRect)actionRect:(NSUInteger)i {
     CGFloat w=self.bounds.size.width,h=self.bounds.size.height;
     CGFloat bw=MIN(78,w*0.105),bh=MIN(42,h*0.23);
-    return CGRectMake(w*0.65+(i%3)*(bw+5),8+(i/3)*(bh+5),bw,bh);
+    return CGRectMake(w-3*(bw+5)+(i%3)*(bw+5),self.gameplay?h-3*(bh+5)+(i/3)*(bh+5):8+(i/3)*(bh+5),bw,bh);
 }
 - (void)drawRect:(CGRect)rect {
     (void)rect;
@@ -43,18 +35,18 @@ static uint8_t trigger(float x) { return (uint8_t)lrintf(fmaxf(0,fminf(1,x))*255
     CGPoint knob=self.moveTouch?self.movePoint:center;
     [[UIColor colorWithRed:0.45 green:0.9 blue:0.55 alpha:0.85] setFill];
     [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(knob.x-r*0.35,knob.y-r*0.35,r*0.7,r*0.7)] fill];
-    NSArray *names=@[@"Use",@"Jump",@"Reload",@"Sneak",@"Pip-Boy",@"V.A.T.S.",@"Menu",@"Primary",@"Secondary"];
+    NSArray *names=@[self.menuMode?@"Enter":@"Use",@"Jump",@"Reload",@"Sneak",@"Pip-Boy",@"V.A.T.S.",@"Menu",@"Primary",@"Secondary"];
     NSDictionary *attrs=@{NSForegroundColorAttributeName:UIColor.whiteColor,NSFontAttributeName:[UIFont systemFontOfSize:11 weight:UIFontWeightMedium]};
     for(NSUInteger i=0;i<names.count;i++){
         BOOL active=NO;
         for(NSNumber *n in self.actionTouches.objectEnumerator) if(n.unsignedIntegerValue==i){active=YES;break;}
-        [(active?[UIColor colorWithRed:0.22 green:0.5 blue:0.29 alpha:1]:[UIColor colorWithWhite:0.2 alpha:1]) setFill];
+        [(active?[UIColor colorWithRed:0.22 green:0.5 blue:0.29 alpha:1]:[UIColor colorWithWhite:0.16 alpha:self.gameplay?0.65:1]) setFill];
         CGRect b=[self actionRect:i];
         [[UIBezierPath bezierPathWithRoundedRect:b cornerRadius:8] fill];
         NSString *s=names[i];CGSize sz=[s sizeWithAttributes:attrs];
         [s drawAtPoint:CGPointMake(CGRectGetMidX(b)-sz.width/2,CGRectGetMidY(b)-sz.height/2) withAttributes:attrs];
     }
-    [@"Swipe here to look" drawAtPoint:CGPointMake(self.bounds.size.width*0.34,12) withAttributes:attrs];
+    if(!self.gameplay)[@"Swipe here to look" drawAtPoint:CGPointMake(self.bounds.size.width*0.34,12) withAttributes:attrs];
 }
 - (void)updateMovement:(CGPoint)p {
     CGPoint c=[self joystickCenter];CGFloat r=[self radius];
@@ -122,7 +114,7 @@ static uint8_t trigger(float x) { return (uint8_t)lrintf(fmaxf(0,fminf(1,x))*255
 @implementation FO3TouchController
 - (void)viewDidLoad {
     [super viewDidLoad];self.view.backgroundColor=UIColor.blackColor;
-    self.checks=fo3_touch_selftest();
+    fo3_touch_menu_mode(0);self.checks=fo3_touch_selftest();
     self.surface=[[FO3TouchSurface alloc] initWithFrame:CGRectZero];
     self.status=[UILabel new];self.status.textColor=UIColor.whiteColor;self.status.font=[UIFont monospacedSystemFontOfSize:12 weight:UIFontWeightRegular];self.status.numberOfLines=2;
     self.closeButton=[UIButton buttonWithType:UIButtonTypeSystem];[self.closeButton setTitle:@"Close" forState:UIControlStateNormal];[self.closeButton addTarget:self action:@selector(close) forControlEvents:UIControlEventTouchUpInside];

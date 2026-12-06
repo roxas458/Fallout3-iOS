@@ -1,4 +1,4 @@
-# Fallout 3 iOS — 0.13.0 Game Rendering Compatibility
+# Fallout 3 iOS — 0.14.0 Native Gameplay Input
 
 Experimental iOS platform target for MacBeth's Fallout 3 static recompilation pipeline.
 This milestone is a standalone native UIKit/Metal smoke-test application, not a playable game.
@@ -376,3 +376,26 @@ process-local observations, not proof of a responsive game menu.
 
 No original game content is included. Real shaders, texture memory,
 allocation failures, full game render and input remain unverified.
+
+
+## 0.14.0 Native Gameplay Input
+Run 47611427126 passed the 0.13.0 public build. The private game host now
+has a transparent UIKit touch surface above the Metal view, with movement,
+relative look, action buttons, manual arrow/Enter menu navigation, saved
+look sensitivity and an explicit Touch/Controller mode selector. The
+GameController extended profile is mapped to the original FNVPad/XInput
+state. Only one input source is active at a time; switching modes,
+backgrounding, disconnecting and guest return release held input. The
+gameplay overlay never consumes the DirectInput event queues or mouse
+deltas for diagnostics. Focus changes discard stale relative motion while
+keeping button transitions. The public native host fixture calls actual
+DirectInput COM GetDeviceState and XInputGetState through host thunks;
+six checks cover movement/action state, menu transition, relative mouse,
+reset, controller state and disconnect. The report distinguishes
+observed input from verified gameplay.
+
+This does not implement absolute menu-cursor mapping, text-entry UI,
+custom key remapping or hardware rumble. Menu mode is manual and assumes
+default keyboard bindings. The overlay and physical input have not been
+tested on an iPhone, and no real game menu is verified. Public CI uses
+synthetic code, not original Fallout 3.

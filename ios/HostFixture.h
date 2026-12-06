@@ -9,3 +9,5 @@ unsigned fo3_host_fixture_passed(void);
 const char *fo3_host_fixture_failure(void);
 
 int fo3_host_fixture_render_result(void); // -1 not requested, 0 failed, 1 passed
+
+int fo3_host_fixture_input_result(void);
