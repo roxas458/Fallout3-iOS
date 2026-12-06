@@ -399,3 +399,12 @@ custom key remapping or hardware rumble. Menu mode is manual and assumes
 default keyboard bindings. The overlay and physical input have not been
 tested on an iPhone, and no real game menu is verified. Public CI uses
 synthetic code, not original Fallout 3.
+
+### 0.14.0 DirectInput fixture ABI correction
+Run 47612500166 compiled and packaged the iPhoneOS native host, passed all
+previous checks, but failed the input fixture (0/6). The fixture mistakenly
+used vtable slot 10 (GetDeviceData) with the slot 9 (GetDeviceState) calling
+convention. Use the correct slot, with named constants and explicit thunk
+name validation before invoking it. Do not bypass or weaken any input
+assertions. No production input mappings are changed by this correction.
+Repeat CI to verify the six behavioral checks; device testing remains pending.
