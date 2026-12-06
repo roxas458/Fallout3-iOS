@@ -36,12 +36,17 @@ fi
 APP="$OUT/Fallout3NativeHost.app"; OBJ="$OUT/obj"; mkdir -p "$APP" "$OBJ"
 FLAGS=(-target arm64-apple-ios16.0 -isysroot "$SDK" -O2 -Wall -Wno-unused-parameter -DFNV_GAME_FALLOUT3 -DFO3_IOS_NATIVE_HOST -DFO3_IOS_COMPACT_DISPATCH -I"$R" -I"$H" -I"$M" -I"$ROOT/ios")
 objects=()
+failed=0
 compile() {
     local src="$1" obj="$OBJ/$(basename "$1").o"
     shift
     echo "Compile ${src#"$ROOT/"}"
-    xcrun --sdk iphoneos clang "${FLAGS[@]}" "${EXTRA[@]}" "$@" -c "$src" -o "$obj"
-    objects+=("$obj")
+    if xcrun --sdk iphoneos clang "${FLAGS[@]}" "${EXTRA[@]}" "$@" -c "$src" -o "$obj"; then
+        objects+=("$obj")
+    else
+        echo "Compilation failed: $src" >&2
+        failed=$((failed+1))
+    fi
 }
 # Actual MacBeth production host and Win32 tables, not RuntimeProbe.c.
 # Exclude JIT fallback, desktop mtld3d dynamic backend, null renderer and Skyrim XAudio2.
@@ -64,6 +69,10 @@ if [[ $PRIVATE -eq 1 ]]; then
     objects+=("$AOT/libFallout3AOT.a")
 else
     compile "$ROOT/ios/HostFixture.c" -std=gnu11
+fi
+if [[ $failed -ne 0 ]]; then
+    echo "$failed source file(s) failed; skipping link" >&2
+    exit 1
 fi
 echo "Link native iOS host"
 xcrun --sdk iphoneos clang "${FLAGS[@]}" "${objects[@]}" \

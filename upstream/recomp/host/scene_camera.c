@@ -18,7 +18,10 @@
 #include <string.h>
 #if defined(__APPLE__)
 #include <mach/mach.h>
+#include <TargetConditionals.h>
+#if !TARGET_OS_IPHONE
 #include <mach/mach_vm.h>
+#endif
 #endif
 #include "com.h"
 #include "scene_camera.h"
@@ -111,7 +114,20 @@ static uint16_t guest_u16(uint32_t a) {
 // dereferencing an unverified candidate pointer would SIGSEGV.
 static int safe_guest_read(uint32_t addr, void *dst, size_t len) {
     if (!MEM || !dst || len == 0 || (uint64_t)addr + (uint64_t)len > 0x100000000ull) return 0;
-#if defined(__APPLE__)
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+    // iPhoneOS exposes vm_read_overwrite, not mach_vm_read_overwrite.
+    // vm_address_t is pointer-sized on the ARM64 target. Keep the fault-safe
+    // kernel-mediated read rather than dereferencing a speculative guest pointer.
+    _Static_assert(sizeof(vm_address_t) >= sizeof(uintptr_t), "iOS VM address width");
+    vm_size_t out_sz = 0;
+    kern_return_t kr = vm_read_overwrite(
+        mach_task_self(),
+        (vm_address_t)(uintptr_t)(MEM + addr),
+        (vm_size_t)len,
+        (vm_address_t)(uintptr_t)dst,
+        &out_sz);
+    return kr == KERN_SUCCESS && out_sz == (vm_size_t)len;
+#elif defined(__APPLE__)
     mach_vm_size_t out_sz = 0;
     kern_return_t kr = mach_vm_read_overwrite(
         mach_task_self(),

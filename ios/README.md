@@ -281,3 +281,12 @@ before compiling the new host: the system Bash 3 treats an empty array
 expansion as unbound under set -u. Keep a nonempty public-mode compiler flag.
 Upload the independent platform probe before the native-host step, so a host
 failure no longer prevents access to the already verified diagnostic artifact.
+
+### 0.10.0 iPhoneOS VM compatibility
+Run 47609448804 passed all portable tests and the independent platform probe,
+then stopped at scene_camera.c because iPhoneOS 18.5 does not expose
+mach_vm.h. On iOS use the SDK-declared vm_read_overwrite with pointer-width
+addresses, preserving fault-safe speculative reads. macOS behavior remains
+unchanged. The native-host build now collects compile failures across all
+translation units before failing the job; it never links partial objects.
+New build and physical-device validation are still required.
