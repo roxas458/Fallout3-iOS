@@ -1,4 +1,4 @@
-# Fallout 3 iOS — 0.9.1 iOS Build Stabilization
+# Fallout 3 iOS — 0.9.2 Device Runtime Validation
 
 Experimental iOS platform target for MacBeth's Fallout 3 static recompilation pipeline.
 This milestone is a standalone native UIKit/Metal smoke-test application, not a playable game.
@@ -220,3 +220,18 @@ Validation run 47600496327 passed the six PE parser and six touch-input cases,
 and compiled all iOS translation units. Final linking failed on CGRect/CGSize
 symbols. Explicitly link CoreGraphics and verify its dependency in packaging.
 The version remains 0.9.1 until a complete validation artifact is produced.
+
+
+## Device runtime validation (0.9.2)
+The 0.9.1 workflow run 47608350207 passed compilation, all twelve portable
+checks and IPA packaging. This milestone adds a Report button which exports
+a local JSON via the native share sheet. It includes the actual runtime
+return value, GPU readback history, last audio/video events, observed touch
+and physical controller input, import/preflight status, a temporary
+write/read/delete fixture in the sandbox save directory and memory metrics.
+It includes no device identifiers, absolute sandbox paths by design, original
+assets or save contents; review the report before sharing. Only the tester
+can confirm audible sound and actual video playback. Observations not seen
+are not proof of failure. No game code is executed.
+See ios/DEVICE_TEST.md. The CI runner remains macos-15. Actual device signing,
+installation and validation are pending.

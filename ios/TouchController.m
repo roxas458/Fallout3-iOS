@@ -4,6 +4,7 @@
 #include "input.h"
 #include "FNVPad.h"
 #include <math.h>
+#include <stdlib.h>
 
 static int16_t axis(float x) { return (int16_t)lrintf(fmaxf(-1,fminf(1,x))*32767); }
 static uint8_t trigger(float x) { return (uint8_t)lrintf(fmaxf(0,fminf(1,x))*255); }
@@ -115,6 +116,8 @@ static uint8_t trigger(float x) { return (uint8_t)lrintf(fmaxf(0,fminf(1,x))*255
 @property(nonatomic,strong) CADisplayLink *link;
 @property(nonatomic,assign) int checks;
 @property(nonatomic,assign) int64_t totalX,totalY;
+@property(nonatomic,assign) BOOL observedMove,observedLook,observedAction,observedPad,observedPadInput;
+@property(nonatomic,assign) NSUInteger maxTouches;
 @end
 @implementation FO3TouchController
 - (void)viewDidLoad {
@@ -146,7 +149,11 @@ static uint8_t trigger(float x) { return (uint8_t)lrintf(fmaxf(0,fminf(1,x))*255
     [self.link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
 }
 - (void)viewWillDisappear:(BOOL)animated {
-    [super viewWillDisappear:animated];[self.link invalidate];self.link=nil;[self.surface reset];fnv_pad_physical_state(NULL,0);
+    [super viewWillDisappear:animated];[self.link invalidate];self.link=nil;
+    if(self.reportHandler)self.reportHandler(@{@"syntheticChecksPassed":@(self.checks),@"syntheticChecksTotal":@6,
+        @"movementObserved":@(self.observedMove),@"lookObserved":@(self.observedLook),@"actionObserved":@(self.observedAction),
+        @"controllerConnectedObserved":@(self.observedPad),@"controllerInputObserved":@(self.observedPadInput),@"maxSimultaneousTouchesObserved":@(self.maxTouches)});
+    [self.surface reset];fnv_pad_physical_state(NULL,0);
 }
 - (void)close {[self dismissViewControllerAnimated:YES completion:nil];}
 - (void)sensitivityChanged {self.surface.sensitivity=self.slider.value;[NSUserDefaults.standardUserDefaults setFloat:self.slider.value forKey:@"FO3TouchSensitivity"];}
@@ -174,6 +181,13 @@ static uint8_t trigger(float x) { return (uint8_t)lrintf(fmaxf(0,fminf(1,x))*255
     uint8_t keys[256],buttons[8];int32_t dx,dy,dz;
     input_keyboard_state(keys);input_mouse_state(&dx,&dy,&dz,buttons);
     self.totalX+=dx;self.totalY+=dy;
+    if(keys[0x11]||keys[0x1e]||keys[0x1f]||keys[0x20])self.observedMove=YES;
+    if(dx||dy)self.observedLook=YES;
+    if(self.surface.actionTouches.count)self.observedAction=YES;
+    NSUInteger touches=self.surface.actionTouches.count+(self.surface.moveTouch?1:0)+(self.surface.lookTouch?1:0);
+    self.maxTouches=MAX(self.maxTouches,touches);
+    if(pad)self.observedPad=YES;
+    if(pad&&(s.buttons||s.left_trigger>32||s.right_trigger>32||abs(s.lx)>4096||abs(s.ly)>4096||abs(s.rx)>4096||abs(s.ry)>4096))self.observedPadInput=YES;
     self.status.text=[NSString stringWithFormat:@"Checks %d/6 | %@%@%@%@ | Look %lld,%lld\nPad %@ | %04x | %.2fx",
        self.checks,keys[0x11]?@"W":@"-",keys[0x1e]?@"A":@"-",keys[0x1f]?@"S":@"-",keys[0x20]?@"D":@"-",
        (long long)self.totalX,(long long)self.totalY,pad?@"connected":@"none",(unsigned)s.buttons,self.slider.value];

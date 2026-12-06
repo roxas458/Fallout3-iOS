@@ -23,8 +23,9 @@ xcrun --sdk iphoneos clang "${FLAGS[@]}" -fobjc-arc -c "$ROOT/ios/TouchControlle
 xcrun --sdk iphoneos clang "${FLAGS[@]}" -std=gnu11 -c "$ROOT/ios/PEImage.c" -o "$OBJ/pe.o"
 xcrun --sdk iphoneos clang "${FLAGS[@]}" -fobjc-arc -c "$ROOT/ios/LaunchPreflight.m" -o "$OBJ/preflight.o"
 xcrun --sdk iphoneos clang "${FLAGS[@]}" -fobjc-arc -c "$ROOT/ios/Performance.m" -o "$OBJ/performance.o"
+xcrun --sdk iphoneos clang "${FLAGS[@]}" -fobjc-arc -c "$ROOT/ios/DeviceReport.m" -o "$OBJ/devicereport.o"
 xcrun --sdk iphoneos clang "${FLAGS[@]}" -fobjc-arc -c "$ROOT/ios/PlatformProbe.m" -o "$OBJ/platform.o"
-xcrun --sdk iphoneos clang "${FLAGS[@]}" "$OBJ/platform.o" "$OBJ/runtime.o" "$OBJ/dispatch.o" "$OBJ/heap.o" "$OBJ/graphics.o" "$OBJ/shaders.o" "$OBJ/gamedata.o" "$OBJ/mixer.o" "$OBJ/media.o" "$OBJ/input.o" "$OBJ/pad.o" "$OBJ/touch.o" "$OBJ/controls.o" "$OBJ/pe.o" "$OBJ/preflight.o" "$OBJ/performance.o" \
+xcrun --sdk iphoneos clang "${FLAGS[@]}" "$OBJ/platform.o" "$OBJ/runtime.o" "$OBJ/dispatch.o" "$OBJ/heap.o" "$OBJ/graphics.o" "$OBJ/shaders.o" "$OBJ/gamedata.o" "$OBJ/mixer.o" "$OBJ/media.o" "$OBJ/input.o" "$OBJ/pad.o" "$OBJ/touch.o" "$OBJ/controls.o" "$OBJ/pe.o" "$OBJ/preflight.o" "$OBJ/performance.o" "$OBJ/devicereport.o" \
   -framework UIKit -framework CoreGraphics -framework Metal -framework QuartzCore -framework Foundation -framework UniformTypeIdentifiers -framework AVFoundation -framework AVKit -framework GameController -o "$APP/Fallout3Probe"
 cp "$ROOT/ios/Info.plist" "$APP/Info.plist"
 plutil -lint "$APP/Info.plist"

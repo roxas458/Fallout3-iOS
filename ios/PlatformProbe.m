@@ -7,6 +7,7 @@
 #import "TouchController.h"
 #import "LaunchPreflight.h"
 #import "Performance.h"
+#import "DeviceReport.h"
 #import <AVKit/AVKit.h>
 #import <AVFoundation/AVFoundation.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
@@ -17,6 +18,7 @@
 @property(nonatomic,strong) FO3GraphicsProbe *graphics;
 @property(nonatomic,strong) UILabel *status;
 @property(nonatomic,copy) NSString *runtimeStatus;
+@property(nonatomic,assign) BOOL runtimePassed;
 @property(nonatomic,strong) FO3Performance *performance;
 @property(nonatomic,assign) double renderScale;
 @property(nonatomic,assign) CGSize lastDrawableSize;
@@ -36,7 +38,7 @@
         self.renderScale=0.75;
         char runtimeMessage[256];
         CFTimeInterval runtimeStart=CACurrentMediaTime();
-        fo3_runtime_probe(runtimeMessage, sizeof runtimeMessage);
+        self.runtimePassed=fo3_runtime_probe(runtimeMessage, sizeof runtimeMessage)!=0;
         self.performance.runtimeMs=(CACurrentMediaTime()-runtimeStart)*1000.0;
         self.runtimeStatus = [NSString stringWithUTF8String:runtimeMessage];
         self.status = [UILabel new];
@@ -48,7 +50,7 @@
         self.graphics = [[FO3GraphicsProbe alloc] initWithDevice:metal.device error:&error];
         self.performance.graphicsInitMs=(CACurrentMediaTime()-graphicsStart)*1000.0;
         self.performance.graphicsResult=self.graphics?@"pipeline ready":(error?:@"failed");
-        self.status.text = [NSString stringWithFormat:@"Fallout 3 iOS 0.9.1\n%@\n%@", self.runtimeStatus,
+        self.status.text = [NSString stringWithFormat:@"Fallout 3 iOS 0.9.2\n%@\n%@", self.runtimeStatus,
             self.graphics ? @"Metal pipeline ready" : (error ?: @"Graphics initialization failed")];
         [self addSubview:self.status];
     }
@@ -80,7 +82,7 @@
         view.performance.graphicsResult=result;
         if([result hasSuffix:@"passed"])view.performance.completedFrames++;
         if(![result hasSuffix:@"passed"]) view.lastDrawableSize=CGSizeZero;
-        view.status.text = [NSString stringWithFormat:@"Fallout 3 iOS 0.9.1\n%@\n%@\nSynthetic probe only", weakSelf.runtimeStatus, result];
+        view.status.text = [NSString stringWithFormat:@"Fallout 3 iOS 0.9.2\n%@\n%@\nSynthetic probe only", weakSelf.runtimeStatus, result];
     }];
 }
 @end
@@ -95,6 +97,11 @@
 @property(nonatomic,strong) UIButton *controlsButton;
 @property(nonatomic,strong) UIButton *preflightButton;
 @property(nonatomic,strong) UIButton *performanceButton;
+@property(nonatomic,strong) UIButton *reportButton;
+@property(nonatomic,copy) NSString *audioResult;
+@property(nonatomic,copy) NSDictionary *touchResult;
+@property(nonatomic,copy) NSString *bootResult;
+@property(nonatomic,copy) NSString *videoResult;
 @property(nonatomic,strong) UILabel *mediaStatus;
 @property(nonatomic,assign) BOOL pickingVideo;
 @end
@@ -125,13 +132,55 @@
     self.mediaStatus.numberOfLines = 2;
     self.mediaStatus.text = @"Audio / video diagnostics";
     __weak FO3DataController *weakSelf=self;
-    self.media.statusHandler = ^(NSString *status){ weakSelf.mediaStatus.text=status; };
+    self.media.statusHandler = ^(NSString *status){ weakSelf.mediaStatus.text=status; weakSelf.audioResult=status; };
     self.audioButton=[self mediaButton:@"Audio" action:@selector(testAudio)];
     self.videoButton=[self mediaButton:@"Video" action:@selector(pickVideo)];
     self.controlsButton=[self mediaButton:@"Controls" action:@selector(openControls)];
     self.preflightButton=[self mediaButton:@"Boot check" action:@selector(checkBoot)];
     self.performanceButton=[self mediaButton:@"Metrics" action:@selector(showPerformance)];
+    self.reportButton=[self mediaButton:@"Report" action:@selector(exportReport)];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(becameActive:) name:UIApplicationDidBecomeActiveNotification object:nil];
     [self.view addSubview:self.mediaStatus];
+}
+- (void)becameActive:(NSNotification *)note {
+    (void)note;
+    if(self.view.window && !self.presentedViewController) [(FO3ProbeView *)self.view invalidateFrame];
+}
+- (void)dealloc { [NSNotificationCenter.defaultCenter removeObserver:self]; }
+- (void)exportReport {
+    if(!self.importButton.enabled && self.gameData) {
+        self.mediaStatus.text=@"Finish the import or boot check before exporting";return;
+    }
+    FO3ProbeView *v=(FO3ProbeView *)self.view;
+    id<MTLDevice> device=((CAMetalLayer *)v.layer).device;
+    NSDictionary *env=self.gameData?[self.gameData runtimeEnvironment]:@{};
+    NSString *audio=self.audioResult?:@"not tested";
+    // A render callback is not confirmation that the tester heard the tone.
+    NSDictionary *report=@{
+        @"schema":@1,@"version":@"0.9.2",@"timestamp":[[NSISO8601DateFormatter new] stringFromDate:NSDate.date],
+        @"syntheticOnly":@YES,@"gameExecuted":@NO,
+        @"runtime":@{@"passed":@(v.runtimePassed),@"detail":v.runtimeStatus?:@"not tested"},
+        @"graphics":@{@"passed":@(v.performance.completedFrames>0),@"detail":v.performance.graphicsResult?:@"not tested",
+            @"successfulReadbacks":@(v.performance.completedFrames),@"pending":@(v.framePending)},
+        @"audio":@{@"lastEvent":audio,@"audibility":@"requires tester confirmation"},
+        @"video":@{@"lastEvent":self.videoResult?:@"not tested",@"actualPlayback":@"requires tester confirmation"},
+        @"input":self.touchResult?:@{@"status":@"not tested"},
+        @"importStatus":self.gameData?[self.gameData installationStatus]:@"storage unavailable",
+        @"bootPreflight":self.bootResult?:@"not tested",
+        @"saveDirectoryRoundTrip":FO3StorageCheck(env[@"FNV_SAVES_DIR"]),
+        @"metrics":[v.performance reportForDevice:device.name scale:v.renderScale metalBytes:device.currentAllocatedSize]
+    };
+    NSError *error=nil;
+    NSURL *url=FO3ExportDeviceReport(report,&error);
+    if(!url){self.mediaStatus.text=error.localizedDescription?:@"Report export failed";return;}
+    UIActivityViewController *share=[[UIActivityViewController alloc] initWithActivityItems:@[url] applicationActivities:nil];
+    share.popoverPresentationController.sourceView=self.reportButton;
+    share.popoverPresentationController.sourceRect=self.reportButton.bounds;
+    share.completionWithItemsHandler=^(UIActivityType type,BOOL completed,NSArray *items,NSError *activityError){
+        (void)type;(void)completed;(void)items;(void)activityError;
+        [NSFileManager.defaultManager removeItemAtURL:url error:NULL];
+    };
+    [self presentViewController:share animated:YES completion:nil];
 }
 - (UIButton *)mediaButton:(NSString *)title action:(SEL)action {
     UIButton *b=[UIButton buttonWithType:UIButtonTypeSystem];
@@ -178,6 +227,7 @@
             NSString *result=FO3LaunchPreflight(environment);
             dispatch_async(dispatch_get_main_queue(),^{
                 self.importButton.enabled=YES;self.preflightButton.enabled=YES;
+                self.bootResult=result;
                 UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Fallout 3 boot preflight" message:result preferredStyle:UIAlertControllerStyleAlert];
                 [alert addAction:[UIAlertAction actionWithTitle:@"Close" style:UIAlertActionStyleCancel handler:nil]];
                 if(!self.presentedViewController)[self presentViewController:alert animated:YES completion:nil];
@@ -189,6 +239,8 @@
 - (void)openControls {
     [self.media stop];
     FO3TouchController *controller=[FO3TouchController new];
+    __weak FO3DataController *weakSelf=self;
+    controller.reportHandler=^(NSDictionary *result){weakSelf.touchResult=result;};
     controller.modalPresentationStyle=UIModalPresentationFullScreen;
     [self presentViewController:controller animated:YES completion:nil];
 }
@@ -206,6 +258,7 @@
     if (!url) return;
     self.videoButton.enabled=NO;
     self.mediaStatus.text=@"Checking local video…";
+    self.videoResult=@"validation pending";
     AVURLAsset *asset=[AVURLAsset URLAssetWithURL:url options:nil];
     [asset loadValuesAsynchronouslyForKeys:@[@"playable",@"tracks"] completionHandler:^{
         NSError *error=nil;
@@ -216,10 +269,12 @@
             self.videoButton.enabled=YES;
             if (!ready) {
                 self.mediaStatus.text=error.localizedDescription ?: @"Unsupported video or no video track";
+                self.videoResult=@"asset rejected";
                 return;
             }
             if (self.presentedViewController || UIApplication.sharedApplication.applicationState!=UIApplicationStateActive) {
                 self.mediaStatus.text=@"Video ready; reopen when app is active";
+                self.videoResult=@"playable asset; presentation deferred";
                 return;
             }
             [self.media stop];
@@ -227,6 +282,7 @@
             player.player=[AVPlayer playerWithPlayerItem:[AVPlayerItem playerItemWithAsset:asset]];
             player.modalPresentationStyle=UIModalPresentationFullScreen;
             self.mediaStatus.text=@"Local video opened; playback requires device validation";
+            self.videoResult=@"playable video track; native player presented";
             [self presentViewController:player animated:YES completion:^{ [player.player play]; }];
         });
     }];
@@ -234,8 +290,8 @@
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     CGRect safe = UIEdgeInsetsInsetRect(self.view.bounds,self.view.safeAreaInsets);
-    CGFloat width=(CGRectGetWidth(safe)-35)/6;
-    NSArray *buttons=@[self.importButton,self.audioButton,self.videoButton,self.controlsButton,self.preflightButton,self.performanceButton];
+    CGFloat width=(CGRectGetWidth(safe)-40)/7;
+    NSArray *buttons=@[self.importButton,self.audioButton,self.videoButton,self.controlsButton,self.preflightButton,self.performanceButton,self.reportButton];
     for(NSUInteger i=0;i<buttons.count;i++) ((UIButton *)buttons[i]).frame=CGRectMake(CGRectGetMinX(safe)+5+i*(width+5),CGRectGetMinY(safe)+4,width,40);
     [self.importButton setTitle:@"Import game" forState:UIControlStateNormal];
     self.mediaStatus.frame=CGRectMake(CGRectGetMinX(safe)+8,CGRectGetMaxY(safe)-80,CGRectGetWidth(safe)-16,30);
@@ -270,6 +326,7 @@
             NSString *status = result ?: [NSString stringWithFormat:@"Import failed: %@", (importError ?: coordinationError).localizedDescription ?: @"Invalid game folder"];
             dispatch_async(dispatch_get_main_queue(), ^{
                 self.dataStatus.text = status;
+                self.bootResult=nil;
                 self.importButton.enabled = YES;
             });
         }

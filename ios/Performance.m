@@ -12,7 +12,7 @@
     NSArray *thermal=@[@"nominal",@"fair",@"serious",@"critical"];
     NSUInteger t=(NSUInteger)p.thermalState;
     NSMutableDictionary *report=[@{
-        @"version":@"0.9.1",@"syntheticOnly":@YES,@"gameExecuted":@NO,
+        @"version":@"0.9.2",@"syntheticOnly":@YES,@"gameExecuted":@NO,
         @"device":device?:@"unknown",@"os":p.operatingSystemVersionString,
         @"physicalMemoryBytes":@(p.physicalMemory),@"availableProcessMemoryBytes":@(os_proc_available_memory()),
         @"metalAllocatedBytes":@(metalBytes),@"thermalState":t<thermal.count?thermal[t]:@"unknown",
