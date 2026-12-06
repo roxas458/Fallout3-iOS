@@ -17,6 +17,10 @@
 #include "../rt.h"
 #include "host.h"
 #include "script_ext.h"
+#ifdef FO3_IOS_NATIVE_HOST
+#include "CrashJournal.h"
+#include <TargetConditionals.h>
+#endif
 int host_run_guest(CPU *c, uint32_t entry);
 
 uint8_t *MEM;
@@ -41,6 +45,16 @@ void rt_trap(CPU *c, int code, uint32_t addr) {
     (void)c;
     trap_code = code;
     trap_addr = addr;
+#ifdef FO3_IOS_NATIVE_HOST
+    const char *dll=NULL,*name=NULL;
+    if(code==TRAP_IMPORT&&addr>=IMPORT_THUNK_BASE&&(addr-IMPORT_THUNK_BASE)%4==0){
+        uint32_t i=(addr-IMPORT_THUNK_BASE)/4;
+        if(i<(uint32_t)host_import_count&&i<MAX_IMPORTS){dll=host_imports[i].dll;name=host_imports[i].name;}
+    }
+    fo3_crash_trap(code,addr,c?REG(c,644):0,dll,name);
+    // An unguarded trap cannot safely return or jump through a null pointer.
+    if(!trap_jb)abort();
+#endif
     longjmp(*trap_jb, 1);
 }
 
@@ -76,6 +90,7 @@ static void bind_imports(uint32_t base) {
         uint32_t iat = base + rd32(d + 16);
         for (; rd32(ilt); ilt += 4, iat += 4) {
             uint32_t e = rd32(ilt);
+            if(host_import_count>=MAX_IMPORTS){fprintf(stderr,"[host] import table capacity exceeded\n");abort();}
             HostImport *hi = &host_imports[host_import_count];
             snprintf(hi->dll, sizeof hi->dll, "%s", dll);
             if (e & 0x80000000u) snprintf(hi->name, sizeof hi->name, "#%u", e & 0xFFFF);
@@ -223,7 +238,10 @@ __attribute__((weak)) void fo3_native_host_stage(const char *stage,uint32_t valu
 #endif
 int fnv_run_game(int argc, char **argv) {
     if (argc < 2) { fprintf(stderr, "usage: %s game.exe [args]\n", argv[0]); return 2; }
+#if !defined(FO3_IOS_NATIVE_HOST) || !TARGET_OS_IPHONE
     install_fault_handler();
+#endif
+    // On iPhoneOS leave native fault handling to the OS crash reporter.
     void *p = fnv_reserve_guest();
     if (p == MAP_FAILED) { perror("reserve 4 GiB guest address space"); return 1; }
     MEM = p;
@@ -266,6 +284,10 @@ int host_run_guest(CPU *c, uint32_t entry) {
     CPU *saved_import=import_cpu;
     trap_jb = &jb;
     if (setjmp(jb)) {
+#ifdef FO3_IOS_NATIVE_HOST
+        // Do not dereference guest stack/object pointers during error reporting.
+        fprintf(stderr,"[host] TRAP: %s at %#x (EIP~%#x)\n",trap_name(trap_code),trap_addr,REG(c,644));
+#else
         uint32_t trap_sp=REG(c,16);
         fprintf(stderr, "[host] TRAP (thread %u): %s at %#x (EIP~%#x, stack_return=%#x)\n", G32(REG(c, 272) + 0x24),
                 trap_name(trap_code), trap_addr, (uint32_t)LD(c->r + 644, 4),trap_sp<=0xfffffffbu?G32(trap_sp):0);
@@ -303,6 +325,7 @@ int host_run_guest(CPU *c, uint32_t entry) {
                 }
             }
         }
+ #endif
         trap_jb = saved;import_cpu=saved_import;
         return trap_code;
     }

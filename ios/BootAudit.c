@@ -15,5 +15,6 @@ int fo3_boot_audit(const uint8_t *bytes,size_t size,FO3BootAudit *a,char *error,
     if(!a)return 0;
     memset(a,0,sizeof *a);
     if(!fo3_pe_inspect(bytes,size,&a->pe,visit,a,error,n))return 0;
+    if(a->pe.imports>=MAX_IMPORTS){if(error&&n)snprintf(error,n,"Static imports exceed host table capacity");return 0;}
     return a->resolved+a->missing==a->pe.imports;
 }

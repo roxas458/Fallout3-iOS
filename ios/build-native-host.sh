@@ -90,6 +90,7 @@ compile "$ROOT/ios/BootAudit.c" -std=gnu11
 compile "$ROOT/ios/BCDecode.c" -std=c11
 compile "$ROOT/ios/RenderTelemetry.c" -std=c11
 compile "$ROOT/ios/PerformancePolicy.c" -std=c11
+compile "$ROOT/ios/CrashJournal.c" -std=gnu11
 compile "$ROOT/ios/AudioTelemetry.c" -std=c11
 compile "$ROOT/ios/TouchInput.c" -std=gnu11
 if [[ $CLI -eq 0 ]]; then
@@ -127,6 +128,7 @@ if [[ $CLI -eq 1 ]]; then
       -framework AVFoundation -framework AVKit -framework AudioToolbox -framework CoreMedia -framework CoreVideo \
       -o "$OUT/fo3-host-test"
     "$OUT/fo3-host-test"
+    "$OUT/fo3-host-test" --trap-test
     xcrun --sdk macosx clang -target arm64-apple-macos14.0 -isysroot "$SDK" -fobjc-arc -framework Foundation "$ROOT/ios/GameEnvironment.m" "$ROOT/ios/GameEnvironmentTest.m" -o "$OUT/fo3-environment-test"
     "$OUT/fo3-environment-test"
     if [[ -n "${FO3_CODEC_PREFIX:-}" ]]; then
@@ -154,8 +156,8 @@ if [[ $PRIVATE -eq 0 ]]; then
     mkdir "$STAGE/Payload"; ditto "$APP" "$STAGE/Payload/Fallout3NativeHost.app"
     BIN="$STAGE/Payload/Fallout3NativeHost.app/Fallout3NativeHost"
     if codesign -dv "$BIN" >/dev/null 2>&1; then codesign --remove-signature "$BIN"; fi
-    IPA="$OUT/Fallout3NativeHost-0.16.0-fixture-unsigned.ipa"; rm -f "$IPA"
+    IPA="$OUT/Fallout3NativeHost-0.17.0-fixture-unsigned.ipa"; rm -f "$IPA"
     ditto -c -k --keepParent "$STAGE/Payload" "$IPA"; unzip -tq "$IPA"
-    (cd "$OUT" && shasum -a 256 Fallout3NativeHost-0.16.0-fixture-unsigned.ipa > SHA256SUMS.txt)
+    (cd "$OUT" && shasum -a 256 Fallout3NativeHost-0.17.0-fixture-unsigned.ipa > SHA256SUMS.txt)
 fi
 echo "Native host output: $APP; no device execution verified"

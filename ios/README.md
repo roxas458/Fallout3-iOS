@@ -1,4 +1,4 @@
-# Fallout 3 iOS — 0.16.0 Performance & Memory Optimization
+# Fallout 3 iOS — 0.17.0 Stability & Crash Recovery
 
 Experimental iOS platform target for MacBeth's Fallout 3 static recompilation pipeline.
 This milestone is a standalone native UIKit/Metal smoke-test application, not a playable game.
@@ -464,3 +464,31 @@ GPU time and peak BC scratch. Counters are process-local; timing samples
 are not a game benchmark. The existing 96 MiB upload rings are unchanged.
 No game files supplied; actual iPhone 13 memory and frame-rate testing
 remains pending, as does private AOT/game boot.
+
+
+## 0.17.0 Stability & Crash Recovery
+Run 47615756793 passed all 0.16.0 checks. The mobile host now records guest
+trap code, guest address, EIP and missing-import name in a bounded append-only
+Trap.log (64 records). A guest ExitProcess is recorded before existing
+termination behavior; no unsafe guest stack scan in this path. The trap
+handler no longer dereferences speculative guest stack/object addresses
+on mobile builds. Unguarded traps abort rather than jump through a null
+guard. Native iOS faults use the operating system crash handler, not a
+custom signal handler or an unsafe attempt to continue execution.
+The original macOS desktop fault diagnostics remain unchanged.
+
+On the next launch, an incomplete or failed boot suggests the Low profile
+without auto-starting or altering the saved preference; interruption may
+be due to user termination, OS memory pressure or another cause, not
+necessarily a crash. Previous boot/trap data is preserved at the next
+attempt; the Boot report contains current and prior trap details and
+periodically sampled health. Missing static imports are still reported,
+not faked; the preflight and binder check table capacity. A returned
+or trapped native host is one-shot: release UI input, pause audio and
+reopen the application before another attempt. Guest worker teardown
+and recovery from native memory corruption remain unsupported.
+No automatic save restoration, no watchdog force-kill, no claim of
+successful real game startup. The public tests include journal bounds,
+classification, sanitized names and a separate process invoking an
+intentionally missing synthetic import through the actual host dispatcher.
+Physical-device lifecycle and native crash reports are not yet verified.

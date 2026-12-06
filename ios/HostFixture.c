@@ -1,5 +1,6 @@
 #include "HostFixture.h"
 #include "host.h"
+#include "com.h"
 #include "RenderFixture.h"
 #include "InputFixture.h"
 #include "AudioFixture.h"
@@ -50,6 +51,7 @@ static uint32_t invoke(CPU *c,unsigned index,const uint32_t *args,unsigned n,int
     return REG(c,R_EAX);
 }
 static void entry(CPU *c){
+    if(getenv("FO3_TRAP_FIXTURE")){rt_call(c,host_thunk("FO3MissingFixture",NULL));return;}
     int ok=1;
 #define CALL(i,...) invoke(c,i,(const uint32_t[]){0,##__VA_ARGS__}+1,(unsigned)(sizeof((const uint32_t[]){0,##__VA_ARGS__})/sizeof(uint32_t)-1),&ok)
 #define CHECK(test,label) do {if(!(test)||!ok){failure=label;return;}++passed;}while(0)

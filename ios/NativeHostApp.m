@@ -6,6 +6,7 @@
 #import "NativeSurface.h"
 #import "NativePerformance.h"
 #include "PerformancePolicy.h"
+#include "CrashJournal.h"
 #import "GameplayOverlay.h"
 #import "GameData.h"
 #import "GameEnvironment.h"
@@ -35,10 +36,19 @@ static NSURL *bootJournal(void){
     if(![NSFileManager.defaultManager createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:NULL])return nil;
     return [folder URLByAppendingPathComponent:@"LastBoot.plist"];
 }
+static NSURL *journalSibling(NSString *name){
+    return [[bootJournal() URLByDeletingLastPathComponent] URLByAppendingPathComponent:name];
+}
+static NSString *readTrapJournal(NSURL *url){
+    if(!url)return @"";
+    NSNumber *size=nil;
+    if(![url getResourceValue:&size forKey:NSURLFileSizeKey error:NULL]||size.unsignedLongLongValue>64*320)return @"";
+    return [NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:NULL]?:@"";
+}
 void fo3_native_host_stage(const char *stage,uint32_t value){
     @autoreleasepool {
         NSURL *url=bootJournal();if(!url)return;
-        NSDictionary *r=@{@"version":@"0.16.0",@"stage":[NSString stringWithUTF8String:stage],@"value":@(value),@"time":NSDate.date};
+        NSDictionary *r=@{@"version":@"0.17.0",@"stage":[NSString stringWithUTF8String:stage],@"value":@(value),@"time":NSDate.date};
         [r writeToURL:url error:NULL];
     }
 }
@@ -66,6 +76,11 @@ void fo3_native_host_stage(const char *stage,uint32_t value){
 @property(nonatomic,strong) UILabel *metrics;
 @property(nonatomic,strong) NSTimer *metricsTimer;
 @property(nonatomic,assign) unsigned selectedFPS;
+@property(nonatomic,copy) NSDictionary *priorBoot;
+@property(nonatomic,copy) NSString *priorTraps;
+@property(nonatomic,assign) BOOL recoverySuggested,journalReady;
+@property(nonatomic,copy) NSDictionary *lastHealth;
+@property(nonatomic,assign) CFTimeInterval healthTime;
 @end
 @implementation FO3NativeController
 - (void)viewDidLoad{
@@ -97,11 +112,21 @@ void fo3_native_host_stage(const char *stage,uint32_t value){
     self.importButton.enabled=self.gameData!=nil;self.start.enabled=self.gameData!=nil;
     [self.start setTitle:@"Experimental game boot (once)" forState:UIControlStateNormal];
 #else
-    self.status.text=@"Native host 0.16.0 — original synthetic PE and Win32 import test only. No game code.";
+    self.status.text=@"Native host 0.17.0 — original synthetic PE and Win32 import test only. No game code.";
     [self.start setTitle:@"Run native host fixture" forState:UIControlStateNormal];
 #endif
     NSDictionary *last=[NSDictionary dictionaryWithContentsOfURL:bootJournal()];
-    if(last[@"stage"])self.status.text=[self.status.text stringByAppendingFormat:@"\nPrevious boot stage: %@",last[@"stage"]];
+    self.priorBoot=last?:@{};
+    self.priorTraps=readTrapJournal(journalSibling(@"Trap.log"));
+    NSString *lastStage=[last[@"stage"] isKindOfClass:NSString.class]?last[@"stage"]:@"";
+    self.recoverySuggested=fo3_recovery_recommended(lastStage.UTF8String);
+    if(lastStage.length)self.status.text=[self.status.text stringByAppendingFormat:@"\nPrevious: %@",lastStage];
+    if(self.recoverySuggested){
+        self.quality.selectedSegmentIndex=0;
+        self.selectedFPS=fo3_quality_profile(0).fps;
+        self.status.text=[self.status.text stringByAppendingString:@" — Recovery suggested: Low profile. Tap Start to retry."];
+    }
+    [self refreshMetrics];
     self.reportButton=[UIButton buttonWithType:UIButtonTypeSystem];[self.reportButton setTitle:@"Boot report" forState:UIControlStateNormal];
     [self.reportButton addTarget:self action:@selector(showBootReport) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:self.reportButton];
@@ -137,6 +162,12 @@ void fo3_native_host_stage(const char *stage,uint32_t value){
 - (void)refreshMetrics{
     if(UIApplication.sharedApplication.applicationState==UIApplicationStateBackground)return;
     NSDictionary *r=[self performanceReport];
+    self.lastHealth=r;
+    // At most one health snapshot per five seconds; never overwrite boot milestones.
+    if(self.guestRunning&&CACurrentMediaTime()-self.healthTime>=5){
+        self.healthTime=CACurrentMediaTime();
+        [r writeToURL:journalSibling(@"LastHealth.plist") error:NULL];
+    }
     NSString *fps=r[@"recentPresentedFPS"]?[NSString stringWithFormat:@"%.1f FPS",[r[@"recentPresentedFPS"] doubleValue]]:@"FPS pending";
     self.metrics.text=[NSString stringWithFormat:@"%@ / cap %@ • %.0f MiB • %@",fps,r[@"effectiveFPSLimit"],[r[@"processFootprintBytes"] doubleValue]/1048576.0,r[@"thermal"]];
 }
@@ -146,6 +177,12 @@ void fo3_native_host_stage(const char *stage,uint32_t value){
     FO3RenderStats r=fo3_render_stats();
     report[@"render"]=@{@"submitted":@(r.submissions),@"gpuCompleted":@(r.completed),@"gpuFailed":@(r.failed),@"presented":@(r.presented),@"withoutDrawable":@(r.without_drawable),@"decodedLevels":@(r.decoded_textures),@"textureFailures":@(r.texture_failures),@"peakUploadBytes":@(r.peak_upload)};
     report[@"input"]=[self.controls inputReport];
+    report[@"previousBoot"]=self.priorBoot?:@{};
+    report[@"previousTraps"]=self.priorTraps?:@"";
+    report[@"currentTraps"]=readTrapJournal(journalSibling(@"Trap.log"));
+    report[@"trapJournalReady"]=@(self.journalReady);
+    report[@"recoverySuggested"]=@(self.recoverySuggested);
+    report[@"lastPersistedHealth"]=[NSDictionary dictionaryWithContentsOfURL:journalSibling(@"LastHealth.plist")]?:@{};
     report[@"performance"]=[self performanceReport];
     FO3AudioStats audio=fo3_audio_stats();
     report[@"media"]=@{@"engineStarts":@(audio.events[FO3_AUDIO_START]),@"engineErrors":@(audio.events[FO3_AUDIO_ERROR]),@"interruptions":@(audio.events[FO3_AUDIO_INTERRUPT]),@"routeChanges":@(audio.events[FO3_AUDIO_ROUTE]),@"renderedPCMFrames":@(audio.rendered_frames),@"invalidCallbacks":@(audio.invalid_callbacks),@"movieOpens":@(audio.events[FO3_VIDEO_OPEN]),@"missingMovieCaches":@(audio.events[FO3_VIDEO_MISSING]),@"decodedMovieFrames":@(audio.events[FO3_VIDEO_DECODE]),@"movieErrors":@(audio.events[FO3_VIDEO_ERROR]),@"vorbisOpens":@(audio.events[FO3_VORBIS_OPEN]),@"vorbisErrors":@(audio.events[FO3_VORBIS_ERROR]),@"vorbisDecodedBytes":@(audio.vorbis_bytes),@"audibilityVerified":@NO,
@@ -161,7 +198,7 @@ void fo3_native_host_stage(const char *stage,uint32_t value){
     [self presentViewController:share animated:YES completion:nil];
 }
 - (void)inactive:(NSNotification *)note{(void)note;[self.controls endInput];fo3_surface_active(NO);if(self.started)fnv_media_active(0);}
-- (void)active:(NSNotification *)note{(void)note;fo3_surface_active(YES);if(self.started)fnv_media_active(1);if(self.guestRunning)[self.controls beginInput];}
+- (void)active:(NSNotification *)note{(void)note;fo3_surface_active(YES);if(self.guestRunning)fnv_media_active(1);if(self.guestRunning)[self.controls beginInput];}
 - (void)dealloc{[self.metricsTimer invalidate];[NSNotificationCenter.defaultCenter removeObserver:self];}
 #ifdef FO3_PRIVATE_AOT
 - (void)importFolder{
@@ -188,6 +225,8 @@ void fo3_native_host_stage(const char *stage,uint32_t value){
     if(self.started)return;
     self.started=YES;self.start.enabled=NO;self.importButton.enabled=NO;self.quality.enabled=NO;
     self.status.text=@"Preparing one-shot native host…";
+    if(self.priorBoot.count)[self.priorBoot writeToURL:journalSibling(@"PreviousBoot.plist") error:NULL];
+    if(self.priorTraps.length)[self.priorTraps writeToURL:journalSibling(@"PreviousTrap.log") atomically:YES encoding:NSUTF8StringEncoding error:NULL];
     fo3_native_host_stage("preflight",0);
     FO3QualityProfile q=fo3_quality_profile((unsigned)self.quality.selectedSegmentIndex);
     self.selectedFPS=q.fps;[self.performance updatePressure];
@@ -233,6 +272,10 @@ void fo3_native_host_stage(const char *stage,uint32_t value){
             setenv("FO3_RENDER_FIXTURE","1",1);
 #endif
             if(failure){fo3_native_host_stage("preflight-rejected",0);dispatch_async(dispatch_get_main_queue(),^{self.status.text=failure;self.started=NO;self.start.enabled=YES;self.importButton.enabled=YES;self.quality.enabled=YES;});return;}
+            BOOL ready=fo3_crash_open(journalSibling(@"Trap.log").fileSystemRepresentation);
+            dispatch_async(dispatch_get_main_queue(),^{self.journalReady=ready;});
+            if(!ready){fo3_native_host_stage("journal-unavailable",0);dispatch_async(dispatch_get_main_queue(),^{self.status.text=@"Cannot initialize crash journal. Reopen app to retry.";});return;}
+            [NSFileManager.defaultManager removeItemAtURL:journalSibling(@"LastHealth.plist") error:NULL];
             fo3_native_host_stage("preflight-accepted",audit.missing);
             dispatch_async(dispatch_get_main_queue(),^{self.status.text=[NSString stringWithFormat:@"Native host running… %u/%u static imports resolved",audit.resolved,info.imports];});
             char *argv[]={(char *)"Fallout3NativeHost",(char *)exe.fileSystemRepresentation,NULL};
@@ -244,6 +287,7 @@ void fo3_native_host_stage(const char *stage,uint32_t value){
             });
 #endif
             int rc=fnv_run_game(2,argv);
+            fo3_native_host_stage(rc?"host-failed":"host-returned",(uint32_t)rc);
 #ifdef FO3_PRIVATE_AOT
             NSString *result=[NSString stringWithFormat:@"Guest entry returned, host status %d. This does not certify gameplay.",rc];
 #else
@@ -252,7 +296,7 @@ void fo3_native_host_stage(const char *stage,uint32_t value){
             result=[result stringByAppendingFormat:@"\nDirectSound offline: %d/%d (%s)",fo3_host_fixture_audio_result(),FO3_AUDIO_CHECKS,fo3_audio_fixture_failure()];
             [NSFileManager.defaultManager removeItemAtPath:exe.stringByDeletingLastPathComponent error:NULL];
 #endif
-            dispatch_async(dispatch_get_main_queue(),^{self.guestRunning=NO;[self.controls endInput];self.status.hidden=NO;self.status.text=result;[self.view setNeedsLayout];});
+            dispatch_async(dispatch_get_main_queue(),^{self.guestRunning=NO;[self.controls endInput];fnv_media_active(0);self.status.hidden=NO;self.status.text=rc?[result stringByAppendingString:@" — Export Boot report, then reopen app."]:result;[self.view setNeedsLayout];});
         }
     });
 }

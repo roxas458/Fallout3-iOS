@@ -435,6 +435,11 @@ SHIM(Sleep_) {
     RET(c, 0, 1);
 }
 SHIM(ExitProcess_) {
+#ifdef FO3_IOS_NATIVE_HOST
+    extern void fo3_crash_exit(uint32_t code);
+    uint32_t exit_code=ARG(c,0);fo3_crash_exit(exit_code);
+    exit((int)exit_code);
+#else
     fprintf(stderr, "[host] ExitProcess(%u) — guest stack (code-looking words):\n", ARG(c, 0));
     uint32_t sp = REG(c, R_ESP);
     for (int i = 0, shown = 0; i < 4096 && shown < 40; i++) {
@@ -442,6 +447,7 @@ SHIM(ExitProcess_) {
         if (v >= 0x401000 && v < 0x1200000) { fprintf(stderr, "  [esp+%#x] %#x\n", 4 * i, v); shown++; }
     }
     exit((int)ARG(c, 0));
+#endif
 }
 
 typedef struct { const char *name; ShimFn fn; } Shim;

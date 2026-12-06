@@ -3,6 +3,7 @@
 #include "BootAudit.h"
 #include "InputFixture.h"
 #include "AudioFixture.h"
+#include "CrashJournal.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -10,7 +11,8 @@
 #include <string.h>
 extern void host_path(const char *,char *,size_t);
 extern int fnv_run_game(int argc,char **argv);
-int main(void){
+int main(int argc,char **argv){
+    int trap_test=argc==2&&!strcmp(argv[1],"--trap-test");
     char dir[]="/tmp/fo3-native-host.XXXXXX";
     if(!mkdtemp(dir))return 2;
     char path[512];snprintf(path,sizeof path,"%s/Fallout3.exe",dir);
@@ -43,11 +45,21 @@ int main(void){
     snprintf(wanted,sizeof wanted,"%s/test.fos",save);
     if(strcmp(resolved,wanted)){fprintf(stderr,"Save redirect failed\n");unlink(path);rmdir(dir);return 2;}
     printf("Win32 path fixture: 3/3 passed\n");
+    char journal[512];snprintf(journal,sizeof journal,"%s/Trap.log",dir);
+    if(!fo3_crash_open(journal)){unlink(path);rmdir(dir);return 2;}
+    if(trap_test)setenv("FO3_TRAP_FIXTURE","1",1);else unsetenv("FO3_TRAP_FIXTURE");
     char *args[]={(char *)"fo3-host-test",path,NULL};
     int rc=fnv_run_game(2,args);
+    if(trap_test){
+        FILE *log=fopen(journal,"r");char line[320]={0};
+        if(log){(void)fgets(line,sizeof line,log);fclose(log);}
+        int ok=rc==3&&fo3_crash_count()==1&&strstr(line,"code=8")&&strstr(line,"com!FO3MissingFixture");
+        printf("Native missing-import trap fixture: %s\n",ok?"PASS":"FAIL");
+        unlink(journal);unlink(path);rmdir(dir);return ok?0:1;
+    }
     printf("Native host fixture: %u/%d groups; failure=%s; host=%d\n",fo3_host_fixture_passed(),FO3_FIXTURE_CHECKS,fo3_host_fixture_failure(),rc);
     printf("Native input fixture: %d/6; failure=%s\n",fo3_host_fixture_input_result(),fo3_input_fixture_failure());
     printf("Native audio fixture: %d/%d; failure=%s\n",fo3_host_fixture_audio_result(),FO3_AUDIO_CHECKS,fo3_audio_fixture_failure());
-    unlink(path);rmdir(dir);
+    unlink(journal);unlink(path);rmdir(dir);
     return rc||!fo3_host_fixture_result()||fo3_host_fixture_input_result()!=6||fo3_host_fixture_audio_result()!=FO3_AUDIO_CHECKS?1:0;
 }
