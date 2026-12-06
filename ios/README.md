@@ -213,3 +213,10 @@ the standalone test translation unit; the iOS target still links the real
 guest heap implementation. Rename the virtual joystick center helper to avoid
 overriding UIView.center and interfering with layout. The macos-15 runner is
 retained. A new validation run must pass before any IPA is claimed.
+
+
+### 0.9.1 linker follow-up
+Validation run 47600496327 passed the six PE parser and six touch-input cases,
+and compiled all iOS translation units. Final linking failed on CGRect/CGSize
+symbols. Explicitly link CoreGraphics and verify its dependency in packaging.
+The version remains 0.9.1 until a complete validation artifact is produced.

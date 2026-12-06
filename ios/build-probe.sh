@@ -25,7 +25,7 @@ xcrun --sdk iphoneos clang "${FLAGS[@]}" -fobjc-arc -c "$ROOT/ios/LaunchPrefligh
 xcrun --sdk iphoneos clang "${FLAGS[@]}" -fobjc-arc -c "$ROOT/ios/Performance.m" -o "$OBJ/performance.o"
 xcrun --sdk iphoneos clang "${FLAGS[@]}" -fobjc-arc -c "$ROOT/ios/PlatformProbe.m" -o "$OBJ/platform.o"
 xcrun --sdk iphoneos clang "${FLAGS[@]}" "$OBJ/platform.o" "$OBJ/runtime.o" "$OBJ/dispatch.o" "$OBJ/heap.o" "$OBJ/graphics.o" "$OBJ/shaders.o" "$OBJ/gamedata.o" "$OBJ/mixer.o" "$OBJ/media.o" "$OBJ/input.o" "$OBJ/pad.o" "$OBJ/touch.o" "$OBJ/controls.o" "$OBJ/pe.o" "$OBJ/preflight.o" "$OBJ/performance.o" \
-  -framework UIKit -framework Metal -framework QuartzCore -framework Foundation -framework UniformTypeIdentifiers -framework AVFoundation -framework AVKit -framework GameController -o "$APP/Fallout3Probe"
+  -framework UIKit -framework CoreGraphics -framework Metal -framework QuartzCore -framework Foundation -framework UniformTypeIdentifiers -framework AVFoundation -framework AVKit -framework GameController -o "$APP/Fallout3Probe"
 cp "$ROOT/ios/Info.plist" "$APP/Info.plist"
 plutil -lint "$APP/Info.plist"
 xcrun vtool -show-build "$APP/Fallout3Probe"
