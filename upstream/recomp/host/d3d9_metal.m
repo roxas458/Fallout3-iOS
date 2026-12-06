@@ -9,6 +9,10 @@
 //  - shaders: translated on first use by sm2msl; pipelines keyed by (vs, ps, vertex layout, render
 //    target formats, blend state, sample count).
 #import "FNVSurface.h"
+#ifdef FO3_IOS_NATIVE_HOST
+#include "BCDecode.h"
+#include "RenderTelemetry.h"
+#endif
 #import <TargetConditionals.h>
 static BOOL fo3_layer_vsync(CAMetalLayer *surface) {
 #if TARGET_OS_IPHONE
@@ -210,6 +214,14 @@ static Fmt fmt_map(uint32_t f) {
         else r.pf = MTLPixelFormatBGRA8Unorm;
     }
 #undef SW
+#if defined(FO3_IOS_NATIVE_HOST) && TARGET_OS_IPHONE
+    // Keep guest DDS/BC layout, but store decoded RGBA8 on mobile GPUs.
+    // Decoder applies the existing BC4/BC5 swizzle itself.
+    if(fo3_bc_block_bytes(f)){
+        r.pf=MTLPixelFormatRGBA8Unorm;
+        r.has_sw=0;
+    }
+#endif
     return r;
 }
 static int is_depth_fmt(uint32_t f) {
@@ -280,6 +292,13 @@ static HTex *make_tex(uint32_t fmt, uint32_t w, uint32_t h, uint32_t levels, uin
     d.storageMode = (rt || is_depth_fmt(fmt) || ms > 1) ? MTLStorageModePrivate : MTLStorageModeShared;
     HTex *t = [HTex new];
     t.tex = [dev newTextureWithDescriptor:d];
+    if(!t.tex){
+#ifdef FO3_IOS_NATIVE_HOST
+        fo3_render_event(FO3_TEXTURE_FAILED);
+#endif
+        fprintf(stderr,"[metal] texture allocation failed fmt=%#x %ux%u levels=%u faces=%u\n",fmt,w,h,levels,faces);
+        return nil;
+    }
     t.fmt = fmt; t.w = w; t.h = h; t.levels = (uint32_t)d.mipmapLevelCount; t.faces = faces; t.ms = ms;
     t.view = f.has_sw && ms <= 1 ? [t.tex newTextureViewWithPixelFormat:f.pf textureType:d.textureType levels:NSMakeRange(0, t.levels)
                                                                 slices:NSMakeRange(0, faces) swizzle:f.sw] : t.tex;
@@ -292,6 +311,20 @@ static void upload_level(HTex *t, uint32_t surf, uint32_t face, uint32_t level) 
     int blk = d3d_fmt_block(t.fmt);
     uint32_t rows = blk ? (h + 3) / 4 : h;
     const uint8_t *bytes = d3d_surf_begin(surf);
+#if defined(FO3_IOS_NATIVE_HOST) && TARGET_OS_IPHONE
+    if(bytes && fo3_bc_block_bytes(t.fmt)){
+        size_t size=(size_t)w*h*4;
+        uint8_t *rgba=w&&h&&w<=8192&&h<=8192&&size<=64u*1024u*1024u?malloc(size):NULL;
+        if(rgba&&fo3_bc_decode(t.fmt,bytes,(size_t)pitch*rows,pitch,w,h,rgba,size)){
+            [t.tex replaceRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:level slice:face withBytes:rgba bytesPerRow:w*4 bytesPerImage:size];
+            fo3_render_event(FO3_DECODED);
+        }else{
+            fo3_render_event(FO3_TEXTURE_FAILED);
+            fprintf(stderr,"[metal] BC decode failed fmt=%#x %ux%u\n",t.fmt,w,h);
+        }
+        free(rgba);d3d_surf_end();return;
+    }
+#endif
     if (bytes && t.fmt == 20 && !blk) {                               // D3DFMT_R8G8B8 (e.g. 24-bit DDS face textures): B,G,R -> B,G,R,255
         uint8_t *px = malloc((size_t)w * 4 * (h ? h : 1));
         if (px) {
@@ -587,7 +620,12 @@ static void flush_cmd(int wait, int is_present) {
     dispatch_semaphore_t sem = inflight;
     [c addCompletedHandler:^(id<MTLCommandBuffer> b) {
         mark_cmd_completed(seq);
-        if (is_present) { perf_gpu_completed(b); dispatch_semaphore_signal(sem); }
+        if (is_present) {
+#ifdef FO3_IOS_NATIVE_HOST
+            fo3_render_event(b.status==MTLCommandBufferStatusCompleted?FO3_GPU_COMPLETED:FO3_GPU_FAILED);
+#endif
+            perf_gpu_completed(b); dispatch_semaphore_signal(sem);
+        }
     }];
     [c commit];
     if (wait) {
@@ -2653,6 +2691,16 @@ static void d3d_backend_present_impl(D3DState *s) {
                 }
             }
         }
+#ifdef FO3_IOS_NATIVE_HOST
+        fo3_render_event(FO3_SUBMITTED);
+        if(!drawable)fo3_render_event(FO3_NO_DRAWABLE);
+        if(drawable&&final_tex){
+            [drawable addPresentedHandler:^(id<MTLDrawable> shown){
+                if(shown.presentedTime>0)fo3_render_event(FO3_PRESENTED);
+            }];
+        }
+        fo3_render_upload_peak(ring_off);
+#endif
         flush_cmd(0, 1);
         if (did_lsfg && layer) {
             if (apple_extra_count > 0) {

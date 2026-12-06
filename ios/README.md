@@ -1,4 +1,4 @@
-# Fallout 3 iOS — 0.12.0 Game Environment Compatibility
+# Fallout 3 iOS — 0.13.0 Game Rendering Compatibility
 
 Experimental iOS platform target for MacBeth's Fallout 3 static recompilation pipeline.
 This milestone is a standalone native UIKit/Metal smoke-test application, not a playable game.
@@ -353,3 +353,26 @@ their licenses. The public default CI does not build codecs; this optional
 path and real game audio remain untested. Original Bink decoding and actual
 Gamebryo BSA/ESM parsing, DLC load order and game startup still require
 owner-local game inputs and device testing.
+
+
+## 0.13.0 Game Rendering Compatibility
+Run 47610690154 passed the 0.12.0 validation. Mobile native host converts
+DXT1/2/3/4/5 and ATI1/2 levels to RGBA8 in the existing Metal upload path,
+retaining guest block layout and BC4/5 swizzle. The 64 MiB per-level scratch
+limit prevents an unbounded allocation; failed allocations/decodes are
+counted. Decoding increases GPU texture storage relative to native BC.
+The seven portable cases verify original synthetic blocks, clipped dimensions
+and invalid buffer sizes. macOS retains its native BC texture formats.
+
+The iPhone synthetic host now calls the real Direct3DCreate9 shim and guest
+COM vtables, creates a 64x64 device, clears to a known color, reads a pixel
+through GetRenderTargetData and LockRect, and invokes Present. The ARM64
+macOS CPU fixture still runs without requesting a GPU. The iOS render
+fixture requires a physical device: a clear/readback success does not
+verify actual game shaders or materials. Boot report includes separate
+submission, completed/error GPU, actual drawable presentation, missing
+drawable, texture decode/failure and peak upload counters. These are
+process-local observations, not proof of a responsive game menu.
+
+No original game content is included. Real shaders, texture memory,
+allocation failures, full game render and input remain unverified.

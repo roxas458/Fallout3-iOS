@@ -10,6 +10,7 @@
 #include "FNVDisplay.h"
 #include "PEImage.h"
 #include "BootAudit.h"
+#include "RenderTelemetry.h"
 #include "host.h"
 #include <stdlib.h>
 #include <unistd.h>
@@ -17,6 +18,7 @@
 #include "AOTIdentity.h"
 #else
 #include "HostFixture.h"
+#include "RenderFixture.h"
 #endif
 extern int fnv_run_game(int argc,char **argv);
 extern int rt_has_fn(uint32_t address);
@@ -30,7 +32,7 @@ static NSURL *bootJournal(void){
 void fo3_native_host_stage(const char *stage,uint32_t value){
     @autoreleasepool {
         NSURL *url=bootJournal();if(!url)return;
-        NSDictionary *r=@{@"version":@"0.12.0",@"stage":[NSString stringWithUTF8String:stage],@"value":@(value),@"time":NSDate.date};
+        NSDictionary *r=@{@"version":@"0.13.0",@"stage":[NSString stringWithUTF8String:stage],@"value":@(value),@"time":NSDate.date};
         [r writeToURL:url error:NULL];
     }
 }
@@ -67,7 +69,7 @@ void fo3_native_host_stage(const char *stage,uint32_t value){
     self.importButton.enabled=self.gameData!=nil;self.start.enabled=self.gameData!=nil;
     [self.start setTitle:@"Experimental game boot (once)" forState:UIControlStateNormal];
 #else
-    self.status.text=@"Native host 0.12.0 — original synthetic PE and Win32 import test only. No game code.";
+    self.status.text=@"Native host 0.13.0 — original synthetic PE and Win32 import test only. No game code.";
     [self.start setTitle:@"Run native host fixture" forState:UIControlStateNormal];
 #endif
     NSDictionary *last=[NSDictionary dictionaryWithContentsOfURL:bootJournal()];
@@ -90,6 +92,8 @@ void fo3_native_host_stage(const char *stage,uint32_t value){
 - (void)showBootReport{
     NSDictionary *last=[NSDictionary dictionaryWithContentsOfURL:bootJournal()]?:@{};
     NSMutableDictionary *report=[@{@"lastStage":last,@"imports":self.auditResult?:@{},@"environment":self.environmentResult?:@{},@"menuVerified":@NO} mutableCopy];
+    FO3RenderStats r=fo3_render_stats();
+    report[@"render"]=@{@"submitted":@(r.submissions),@"gpuCompleted":@(r.completed),@"gpuFailed":@(r.failed),@"presented":@(r.presented),@"withoutDrawable":@(r.without_drawable),@"decodedLevels":@(r.decoded_textures),@"textureFailures":@(r.texture_failures),@"peakUploadBytes":@(r.peak_upload)};
     NSString *summary=[report description];
     UIActivityViewController *share=[[UIActivityViewController alloc] initWithActivityItems:@[summary] applicationActivities:nil];
     share.popoverPresentationController.sourceView=self.reportButton;share.popoverPresentationController.sourceRect=self.reportButton.bounds;
@@ -162,6 +166,9 @@ void fo3_native_host_stage(const char *stage,uint32_t value){
 #endif
             setenv("FNV_SCRIPT_EXT","0",1);setenv("FNV_STEAM_DISABLE","1",1);setenv("FNV_NO_TICKFIX","1",1);
             unsetenv("FNV_HEADLESS");
+#ifndef FO3_PRIVATE_AOT
+            setenv("FO3_RENDER_FIXTURE","1",1);
+#endif
             if(failure){fo3_native_host_stage("preflight-rejected",0);dispatch_async(dispatch_get_main_queue(),^{self.status.text=failure;self.started=NO;self.start.enabled=YES;self.importButton.enabled=YES;});return;}
             fo3_native_host_stage("preflight-accepted",audit.missing);
             dispatch_async(dispatch_get_main_queue(),^{self.status.text=[NSString stringWithFormat:@"Native host running… %u/%u static imports resolved",audit.resolved,info.imports];});
@@ -171,6 +178,7 @@ void fo3_native_host_stage(const char *stage,uint32_t value){
             NSString *result=[NSString stringWithFormat:@"Guest entry returned, host status %d. This does not certify gameplay.",rc];
 #else
             NSString *result=[NSString stringWithFormat:@"%@: %u/%d native host checks\nFailure: %s · host status %d",rc==0&&fo3_host_fixture_result()?@"PASS":@"FAIL",fo3_host_fixture_passed(),FO3_FIXTURE_CHECKS,fo3_host_fixture_failure(),rc];
+            result=[result stringByAppendingFormat:@"\nD3D9: %s (%d)",fo3_render_fixture_detail(),fo3_host_fixture_render_result()];
             [NSFileManager.defaultManager removeItemAtPath:exe.stringByDeletingLastPathComponent error:NULL];
 #endif
             dispatch_async(dispatch_get_main_queue(),^{self.status.text=result;});
