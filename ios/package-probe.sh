@@ -19,7 +19,7 @@ if grep -Eq 'AppKit.framework|/opt/homebrew/|/usr/local/|libunicorn|libmtld3d' "
   exit 1
 fi
 plutil -lint "$APP/Info.plist"
-test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist")" = 0.9.0
+test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist")" = 0.9.1
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 mkdir "$STAGE/Payload"
@@ -31,14 +31,14 @@ if codesign -dv "$STAGED" >/dev/null 2>&1; then
   codesign --remove-signature "$STAGED"
 fi
 rm -rf "$STAGE/Payload/Fallout3Probe.app/_CodeSignature"
-IPA="$OUT/Fallout3Probe-0.9.0-unsigned.ipa"
+IPA="$OUT/Fallout3Probe-0.9.1-unsigned.ipa"
 rm -f "$IPA"
 ditto -c -k --keepParent "$STAGE/Payload" "$IPA"
 unzip -tq "$IPA"
 unzip -Z1 "$IPA" | grep -Fx 'Payload/Fallout3Probe.app/Fallout3Probe'
 unzip -Z1 "$IPA" | grep -Fx 'Payload/Fallout3Probe.app/Info.plist'
 {
-  echo 'Fallout 3 iOS 0.9.0 platform validation'
+  echo 'Fallout 3 iOS 0.9.1 platform validation'
   echo 'Architecture: ARM64'
   echo 'Platform: iPhoneOS (not simulator)'
   echo 'Signing: unsigned; requires valid Apple provisioning'
@@ -48,5 +48,5 @@ unzip -Z1 "$IPA" | grep -Fx 'Payload/Fallout3Probe.app/Info.plist'
   git -C "$ROOT" rev-parse HEAD
   cat "$OUT/platform.txt" "$OUT/dependencies.txt"
 } > "$OUT/validation.txt"
-(cd "$OUT" && shasum -a 256 Fallout3Probe-0.9.0-unsigned.ipa > SHA256SUMS.txt)
+(cd "$OUT" && shasum -a 256 Fallout3Probe-0.9.1-unsigned.ipa > SHA256SUMS.txt)
 echo "Unsigned validation archive: $IPA"

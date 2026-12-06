@@ -48,7 +48,7 @@
         self.graphics = [[FO3GraphicsProbe alloc] initWithDevice:metal.device error:&error];
         self.performance.graphicsInitMs=(CACurrentMediaTime()-graphicsStart)*1000.0;
         self.performance.graphicsResult=self.graphics?@"pipeline ready":(error?:@"failed");
-        self.status.text = [NSString stringWithFormat:@"Fallout 3 iOS 0.9.0\n%@\n%@", self.runtimeStatus,
+        self.status.text = [NSString stringWithFormat:@"Fallout 3 iOS 0.9.1\n%@\n%@", self.runtimeStatus,
             self.graphics ? @"Metal pipeline ready" : (error ?: @"Graphics initialization failed")];
         [self addSubview:self.status];
     }
@@ -80,7 +80,7 @@
         view.performance.graphicsResult=result;
         if([result hasSuffix:@"passed"])view.performance.completedFrames++;
         if(![result hasSuffix:@"passed"]) view.lastDrawableSize=CGSizeZero;
-        view.status.text = [NSString stringWithFormat:@"Fallout 3 iOS 0.9.0\n%@\n%@\nSynthetic probe only", weakSelf.runtimeStatus, result];
+        view.status.text = [NSString stringWithFormat:@"Fallout 3 iOS 0.9.1\n%@\n%@\nSynthetic probe only", weakSelf.runtimeStatus, result];
     }];
 }
 @end

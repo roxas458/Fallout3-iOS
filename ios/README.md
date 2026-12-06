@@ -1,4 +1,4 @@
-# Fallout 3 iOS — 0.9.0 iOS Validation Build
+# Fallout 3 iOS — 0.9.1 iOS Build Stabilization
 
 Experimental iOS platform target for MacBeth's Fallout 3 static recompilation pipeline.
 This milestone is a standalone native UIKit/Metal smoke-test application, not a playable game.
@@ -203,3 +203,13 @@ The IPA is NOT a playable game and NOT signed for installation. A successful CI
 result verifies compilation/linkage and host tests, not on-device rendering,
 audio, touch input, import or original game execution. Device validation and
 full game host integration remain separate gates.
+
+
+## Build stabilization (0.9.1)
+The first macOS validation run (47547146775) passed all six PE parser cases,
+but the standalone touch-test executable failed to link on Darwin because
+input.c references gheap_report. Provide that unused diagnostic hook only in
+the standalone test translation unit; the iOS target still links the real
+guest heap implementation. Rename the virtual joystick center helper to avoid
+overriding UIView.center and interfering with layout. The macos-15 runner is
+retained. A new validation run must pass before any IPA is claimed.

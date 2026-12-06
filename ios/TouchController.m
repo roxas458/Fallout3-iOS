@@ -27,7 +27,7 @@ static uint8_t trigger(float x) { return (uint8_t)lrintf(fmaxf(0,fminf(1,x))*255
     }
     return self;
 }
-- (CGPoint)center { return CGPointMake(self.bounds.size.width*0.17,self.bounds.size.height*0.68); }
+- (CGPoint)joystickCenter { return CGPointMake(self.bounds.size.width*0.17,self.bounds.size.height*0.68); }
 - (CGFloat)radius { return MAX(24,MIN(self.bounds.size.height*0.27,self.bounds.size.width*0.12)); }
 - (CGRect)actionRect:(NSUInteger)i {
     CGFloat w=self.bounds.size.width,h=self.bounds.size.height;
@@ -36,7 +36,7 @@ static uint8_t trigger(float x) { return (uint8_t)lrintf(fmaxf(0,fminf(1,x))*255
 }
 - (void)drawRect:(CGRect)rect {
     (void)rect;
-    CGPoint center=[self center];CGFloat r=[self radius];
+    CGPoint center=[self joystickCenter];CGFloat r=[self radius];
     [[UIColor colorWithWhite:1 alpha:0.16] setFill];
     [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(center.x-r,center.y-r,2*r,2*r)] fill];
     CGPoint knob=self.moveTouch?self.movePoint:center;
@@ -56,7 +56,7 @@ static uint8_t trigger(float x) { return (uint8_t)lrintf(fmaxf(0,fminf(1,x))*255
     [@"Swipe here to look" drawAtPoint:CGPointMake(self.bounds.size.width*0.34,12) withAttributes:attrs];
 }
 - (void)updateMovement:(CGPoint)p {
-    CGPoint c=[self center];CGFloat r=[self radius];
+    CGPoint c=[self joystickCenter];CGFloat r=[self radius];
     CGFloat x=(p.x-c.x)/r,y=(p.y-c.y)/r,d=hypot(x,y);
     if(d>1){x/=d;y/=d;}
     self.movePoint=CGPointMake(c.x+x*r,c.y+y*r);
