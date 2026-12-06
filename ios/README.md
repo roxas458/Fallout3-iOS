@@ -1,4 +1,4 @@
-# Fallout 3 iOS — 0.15.0 Audio & Media Compatibility
+# Fallout 3 iOS — 0.16.0 Performance & Memory Optimization
 
 Experimental iOS platform target for MacBeth's Fallout 3 static recompilation pipeline.
 This milestone is a standalone native UIKit/Metal smoke-test application, not a playable game.
@@ -434,3 +434,33 @@ Native Bink decoding is NOT implemented; only converted local media is
 supported. Import checks only file shape, not playback or timing.
 Real game voice/music/radio, movie timing, physical-device audio output
 and private game execution remain unverified. CI must still pass.
+
+
+## 0.16.0 Performance & Memory Optimization
+Run 47613445782 passed the 0.15.0 public validation. This milestone adds
+three pre-boot output profiles: Low 854x480 (24 FPS cap), Balanced 960x540
+(30), High 1280x720 (30). These are requested sizes, not guaranteed game
+resolution or measured speed. The UI persists the selected profile.
+Mobile software pacing uses sleep without a busy spin and atomic pressure
+policy: Low Power caps at 24, serious thermal or memory warning at 20,
+critical thermal at 15. Lower requested caps are retained; after a memory
+warning the cap remains reduced for the process. No live guest resize or
+unsafe eviction of GPU resources is attempted.
+
+The compact dispatcher uses a 4097-entry (16,388-byte) high-address index
+built once, narrowing binary searches while preserving full address coverage
+and exact misses. Portable tests exercise 80k synthetic addresses, misses,
+edge and empty tables. Compared with 0.15.0 this adds 16 KiB to the compact
+lookup; it is not a measured game speedup. The desktop direct table is unchanged.
+
+BC fallback uploads 32 decoded rows at a time instead of a whole mip level,
+bounding per-level temporary scratch to 1 MiB at 8192 pixels wide, with
+identical RGBA8 destination storage. Three additional portable checks
+compare whole and strip decoding and reject invalid ranges. It does not
+reduce resident expanded GPU texture storage. Reports now include sampled
+process footprint, available memory, Metal allocations, sampled peaks,
+thermal state, pressure, FPS cap, observed drawable presentation rate,
+GPU time and peak BC scratch. Counters are process-local; timing samples
+are not a game benchmark. The existing 96 MiB upload rings are unchanged.
+No game files supplied; actual iPhone 13 memory and frame-rate testing
+remains pending, as does private AOT/game boot.

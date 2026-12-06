@@ -17,5 +17,10 @@ int main(void){
     C(fo3_bc_decode(F('A','T','I','1'),b,8,8,4,4,out,64)&&out[0]==37&&out[1]==37&&out[2]==37&&out[3]==255);
     C(fo3_bc_decode(F('A','T','I','2'),b,16,16,3,2,out,24)&&out[0]==192&&out[1]==37&&out[2]==255);
     C(!fo3_bc_decode(F('D','X','T','5'),b,15,16,4,4,out,64)&&!fo3_bc_decode(F('D','X','T','1'),b,8,8,4,4,out,63));
-    printf("BC texture decoder: %u/7 checks passed\n",count);return count==7?0:1;
+    uint8_t blocks[16]={0},full[5*4*4],part[5*4*4];
+    blocks[1]=0xf8;blocks[8]=0xe0;blocks[9]=7;
+    C(fo3_bc_decode(F('D','X','T','1'),blocks,16,8,4,5,full,sizeof full));
+    C(fo3_bc_decode_strip(F('D','X','T','1'),blocks,16,8,4,5,0,4,part,64)&&fo3_bc_decode_strip(F('D','X','T','1'),blocks,16,8,4,5,4,1,part+64,16)&&!memcmp(full,part,sizeof full));
+    C(!fo3_bc_decode_strip(F('D','X','T','1'),blocks,16,8,4,5,1,4,part,sizeof part)&&!fo3_bc_decode_strip(F('D','X','T','1'),blocks,8,8,4,5,4,1,part,sizeof part));
+    printf("BC texture decoder: %u/10 checks passed\n",count);return count==10?0:1;
 }

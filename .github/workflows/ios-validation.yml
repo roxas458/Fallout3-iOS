@@ -59,9 +59,9 @@ jobs:
       - name: Upload native host fixture
         uses: actions/upload-artifact@v4
         with:
-          name: Fallout3-iOS-0.15.0-native-host-fixture
+          name: Fallout3-iOS-0.16.0-native-host-fixture
           path: |
-            build/ios-native-host/Fallout3NativeHost-0.15.0-fixture-unsigned.ipa
+            build/ios-native-host/Fallout3NativeHost-0.16.0-fixture-unsigned.ipa
             build/ios-native-host/platform.txt
             build/ios-native-host/dependencies.txt
             build/ios-native-host/SHA256SUMS.txt

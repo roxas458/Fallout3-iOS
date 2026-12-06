@@ -56,3 +56,11 @@ int fo3_bc_decode(uint32_t f,const uint8_t *src,size_t src_size,size_t pitch,uin
     }
     return 1;
 }
+
+int fo3_bc_decode_strip(uint32_t f,const uint8_t *src,size_t size,size_t pitch,uint32_t w,uint32_t h,uint32_t y,uint32_t rows,uint8_t *dst,size_t dst_size){
+    if(!src||!pitch||!w||!h||w>8192||h>8192||y>=h||y%4||!rows||rows>h-y||(rows%4&&rows!=h-y))return 0;
+    size_t blockrow=y/4;
+    if(blockrow>size/pitch)return 0;
+    size_t off=blockrow*pitch;
+    return fo3_bc_decode(f,src+off,size-off,pitch,w,rows,dst,dst_size);
+}

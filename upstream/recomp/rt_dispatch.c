@@ -5,6 +5,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include "rt.h"
+#ifdef FO3_IOS_COMPACT_DISPATCH
+#include <pthread.h>
+#include "compact_index.h"
+#endif
 
 extern const uint32_t rt_fn_addr[];
 extern const GuestFn rt_fn_ptr[];
@@ -31,14 +35,20 @@ static void disp_build(void) {
     }
     if (!__sync_bool_compare_and_swap(&disp, NULL, t)) free(t);
 }
+#else
+static uint32_t compact_index[FO3_DISPATCH_BUCKETS+1];
+static pthread_once_t compact_once=PTHREAD_ONCE_INIT;
+static void compact_build(void){fo3_dispatch_build(rt_fn_addr,(unsigned)rt_fn_count,compact_index);}
 #endif
 static inline int fn_index(uint32_t a) {
-#ifndef FO3_IOS_COMPACT_DISPATCH
+#ifdef FO3_IOS_COMPACT_DISPATCH
+    pthread_once(&compact_once,compact_build);
+    return fo3_dispatch_find(rt_fn_addr,compact_index,a);
+#else
     if (a >= DISP_LO && a < DISP_HI) {
         if (__builtin_expect(!disp, 0)) disp_build();
         return (int)disp[a - DISP_LO] - 1;
     }
-#endif
     int lo = 0, hi = rt_fn_count - 1;
     while (lo <= hi) {
         int mid = (lo + hi) >> 1;
@@ -47,6 +57,7 @@ static inline int fn_index(uint32_t a) {
         if (v < a) lo = mid + 1; else hi = mid - 1;
     }
     return -1;
+#endif
 }
 
 #ifndef FNV_GAME_SKYRIM

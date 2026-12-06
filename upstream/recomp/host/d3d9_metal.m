@@ -12,6 +12,7 @@
 #ifdef FO3_IOS_NATIVE_HOST
 #include "BCDecode.h"
 #include "RenderTelemetry.h"
+#include "PerformancePolicy.h"
 #endif
 #import <TargetConditionals.h>
 static BOOL fo3_layer_vsync(CAMetalLayer *surface) {
@@ -313,15 +314,19 @@ static void upload_level(HTex *t, uint32_t surf, uint32_t face, uint32_t level) 
     const uint8_t *bytes = d3d_surf_begin(surf);
 #if defined(FO3_IOS_NATIVE_HOST) && TARGET_OS_IPHONE
     if(bytes && fo3_bc_block_bytes(t.fmt)){
-        size_t size=(size_t)w*h*4;
-        uint8_t *rgba=w&&h&&w<=8192&&h<=8192&&size<=64u*1024u*1024u?malloc(size):NULL;
-        if(rgba&&fo3_bc_decode(t.fmt,bytes,(size_t)pitch*rows,pitch,w,h,rgba,size)){
-            [t.tex replaceRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:level slice:face withBytes:rgba bytesPerRow:w*4 bytesPerImage:size];
-            fo3_render_event(FO3_DECODED);
-        }else{
-            fo3_render_event(FO3_TEXTURE_FAILED);
-            fprintf(stderr,"[metal] BC decode failed fmt=%#x %ux%u\n",t.fmt,w,h);
+        // 32 rows per strip: at most 1 MiB scratch even at 8192 pixels wide.
+        const uint32_t strip=32;
+        size_t scratch=(size_t)w*(h<strip?h:strip)*4;
+        uint8_t *rgba=w&&h&&w<=8192&&h<=8192?malloc(scratch):NULL;
+        BOOL ok=rgba!=NULL;
+        if(ok)fo3_render_bc_scratch_peak(scratch);
+        for(uint32_t y=0;ok&&y<h;y+=strip){
+            uint32_t count=h-y<strip?h-y:strip;
+            ok=fo3_bc_decode_strip(t.fmt,bytes,(size_t)pitch*rows,pitch,w,h,y,count,rgba,scratch);
+            if(ok)[t.tex replaceRegion:MTLRegionMake2D(0,y,w,count) mipmapLevel:level slice:face withBytes:rgba bytesPerRow:w*4 bytesPerImage:(size_t)w*count*4];
         }
+        if(ok)fo3_render_event(FO3_DECODED);
+        else {fo3_render_event(FO3_TEXTURE_FAILED);fprintf(stderr,"[metal] BC strip decode failed fmt=%#x %ux%u\n",t.fmt,w,h);}
         free(rgba);d3d_surf_end();return;
     }
 #endif
@@ -623,6 +628,8 @@ static void flush_cmd(int wait, int is_present) {
         if (is_present) {
 #ifdef FO3_IOS_NATIVE_HOST
             fo3_render_event(b.status==MTLCommandBufferStatusCompleted?FO3_GPU_COMPLETED:FO3_GPU_FAILED);
+            uint64_t gpu_ns=0;
+            if(b.status==MTLCommandBufferStatusCompleted&&perf_gpu_duration(b.GPUStartTime,b.GPUEndTime,&gpu_ns))fo3_render_gpu_time(gpu_ns);
 #endif
             perf_gpu_completed(b); dispatch_semaphore_signal(sem);
         }
@@ -2684,11 +2691,17 @@ static void d3d_backend_present_impl(D3DState *s) {
             if (drawable) {
                 extern int fnv_display_max_fps(void) __attribute__((weak));
                 int max_fps = fnv_display_max_fps ? fnv_display_max_fps() : (getenv("FNV_NOVSYNC") ? 0 : 60);
+#if defined(FO3_IOS_NATIVE_HOST) && TARGET_OS_IPHONE
+                // CPU-side sleep below implements the adaptive cap, not two independent caps.
+                (void)max_fps;
+                [cmd presentDrawable:drawable];
+#else
                 if (layer && fo3_layer_vsync(layer) && max_fps > 0 && fnv_display_refresh() > max_fps + 2) {
                     [cmd presentDrawable:drawable afterMinimumDuration:1.0 / ((double)max_fps + 0.5)];
                 } else {
                     [cmd presentDrawable:drawable];
                 }
+#endif
             }
         }
 #ifdef FO3_IOS_NATIVE_HOST
@@ -2771,6 +2784,24 @@ void d3d_backend_dirty(uint32_t o) { LOCKED_BEGIN d3d_backend_dirty_impl(o); LOC
 void d3d_backend_release(uint32_t o) { LOCKED_BEGIN d3d_backend_release_impl(o); LOCKED_END }
 void d3d_backend_query_issue(D3DState *s, uint32_t q, uint32_t t, uint32_t f) { LOCKED_BEGIN d3d_backend_query_issue_impl(s, q, t, f); LOCKED_END }
 int d3d_backend_query_getdata(D3DState *s, uint32_t q, uint32_t t, uint32_t *out, uint32_t f) { int r; LOCKED_BEGIN r = d3d_backend_query_getdata_impl(s, q, t, out, f); LOCKED_END return r; }
+#if defined(FO3_IOS_NATIVE_HOST) && TARGET_OS_IPHONE
+static void mobile_pace(int target_fps){
+    static uint64_t last;
+    static int previous;
+    uint64_t now=clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    if(target_fps<=0){last=0;return;}
+    uint64_t step=1000000000ull/(unsigned)target_fps;
+    if(!last||previous!=target_fps||now-last>step*4){last=now;previous=target_fps;return;}
+    uint64_t deadline=last+step;
+    while(now<deadline){
+        uint64_t ns=deadline-now;
+        struct timespec delay={(time_t)(ns/1000000000ull),(long)(ns%1000000000ull)};
+        nanosleep(&delay,NULL);
+        now=clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    }
+    last=now;previous=target_fps;
+}
+#endif
 static void pace_fps(int target_fps) {
     if (target_fps <= 0) return;
     static uint64_t prev_ns;
@@ -2794,6 +2825,9 @@ void d3d_backend_present(D3DState *s) {
     LOCKED_BEGIN d3d_backend_present_impl(s); LOCKED_END
     extern int fnv_display_max_fps(void) __attribute__((weak));
     int max_fps = fnv_display_max_fps ? fnv_display_max_fps() : (getenv("FNV_NOVSYNC") ? 0 : 60);
+#if defined(FO3_IOS_NATIVE_HOST) && TARGET_OS_IPHONE
+    mobile_pace((int)fo3_runtime_fps((unsigned)(max_fps>0?max_fps:30)));
+#else
     if (fnv_lsfg_mode() > 0) {
         // With VSync ON and output cap matching/exceeding the panel refresh, CoreAnimation already paces
         // the 2 drawables per real frame to ref_hz/2 real FPS (e.g. 30 real -> 60 output on 60 Hz).
@@ -2807,6 +2841,7 @@ void d3d_backend_present(D3DState *s) {
         // Avoid software sleep fighting hardware VSync on panels matching target FPS; pace only when headless/non-vsync.
         if (max_fps > 0 && (!layer || !fo3_layer_vsync(layer))) pace_fps(max_fps);
     }
+ #endif
     host_pump_events();
 }
 void d3d_backend_resize(D3DState *s) { LOCKED_BEGIN d3d_backend_resize_impl(s); LOCKED_END }

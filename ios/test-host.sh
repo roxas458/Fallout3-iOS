@@ -11,6 +11,10 @@ CC="${CC:-cc}"
 "$TMP/touch"
 "$CC" -std=c11 -Wall -Wextra -Werror ios/BCDecode.c ios/BCDecodeTest.c -o "$TMP/bc"
 "$TMP/bc"
+"$CC" -std=c11 -Wall -Wextra -Werror -Iupstream/recomp ios/CompactIndexTest.c -o "$TMP/dispatch"
+"$TMP/dispatch"
+"$CC" -std=c11 -Wall -Wextra -Werror ios/PerformancePolicy.c ios/PerformancePolicyTest.c -o "$TMP/policy"
+"$TMP/policy"
 bash -n ios/build-probe.sh
 python3 -c 'import ast,pathlib; ast.parse(pathlib.Path("ios/build-aot.py").read_text())'
 echo "Portable host checks passed (no iOS SDK or original game required)"

@@ -4,6 +4,8 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <CommonCrypto/CommonDigest.h>
 #import "NativeSurface.h"
+#import "NativePerformance.h"
+#include "PerformancePolicy.h"
 #import "GameplayOverlay.h"
 #import "GameData.h"
 #import "GameEnvironment.h"
@@ -36,7 +38,7 @@ static NSURL *bootJournal(void){
 void fo3_native_host_stage(const char *stage,uint32_t value){
     @autoreleasepool {
         NSURL *url=bootJournal();if(!url)return;
-        NSDictionary *r=@{@"version":@"0.15.0",@"stage":[NSString stringWithUTF8String:stage],@"value":@(value),@"time":NSDate.date};
+        NSDictionary *r=@{@"version":@"0.16.0",@"stage":[NSString stringWithUTF8String:stage],@"value":@(value),@"time":NSDate.date};
         [r writeToURL:url error:NULL];
     }
 }
@@ -59,12 +61,31 @@ void fo3_native_host_stage(const char *stage,uint32_t value){
 @property(nonatomic,assign) BOOL started;
 @property(nonatomic,assign) BOOL guestRunning;
 @property(nonatomic,strong) FO3GameplayOverlay *controls;
+@property(nonatomic,strong) FO3NativePerformance *performance;
+@property(nonatomic,strong) UISegmentedControl *quality;
+@property(nonatomic,strong) UILabel *metrics;
+@property(nonatomic,strong) NSTimer *metricsTimer;
+@property(nonatomic,assign) unsigned selectedFPS;
 @end
 @implementation FO3NativeController
 - (void)viewDidLoad{
     [super viewDidLoad];self.view.backgroundColor=UIColor.blackColor;
     self.surfaceView=[FO3NativeView new];[self.view addSubview:self.surfaceView];
     fo3_install_surface((CAMetalLayer *)self.surfaceView.layer);
+    self.performance=[FO3NativePerformance new];
+    self.quality=[[UISegmentedControl alloc] initWithItems:@[@"Low 480p",@"Balanced 540p",@"High 720p"]];
+    NSInteger stored=[NSUserDefaults.standardUserDefaults objectForKey:@"FO3Quality"]?[NSUserDefaults.standardUserDefaults integerForKey:@"FO3Quality"]:1;
+    self.quality.selectedSegmentIndex=stored>=0&&stored<3?stored:1;
+    self.selectedFPS=fo3_quality_profile((unsigned)self.quality.selectedSegmentIndex).fps;
+    [self.quality addTarget:self action:@selector(qualityChanged) forControlEvents:UIControlEventValueChanged];
+    [self.view addSubview:self.quality];
+    self.metrics=[UILabel new];self.metrics.textColor=UIColor.whiteColor;self.metrics.font=[UIFont monospacedDigitSystemFontOfSize:11 weight:UIFontWeightRegular];self.metrics.textAlignment=NSTextAlignmentCenter;
+    [self.view addSubview:self.metrics];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(pressureChanged:) name:NSProcessInfoThermalStateDidChangeNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(pressureChanged:) name:NSProcessInfoPowerStateDidChangeNotification object:nil];
+    __weak FO3NativeController *weakSelf=self;
+    self.metricsTimer=[NSTimer scheduledTimerWithTimeInterval:1.0 repeats:YES block:^(NSTimer *timer){(void)timer;[weakSelf refreshMetrics];}];
+    [self refreshMetrics];
     self.controls=[[FO3GameplayOverlay alloc] initWithFrame:CGRectZero];[self.view addSubview:self.controls];
     self.status=[UILabel new];self.status.textColor=UIColor.whiteColor;self.status.numberOfLines=0;self.status.textAlignment=NSTextAlignmentCenter;
     self.start=[UIButton buttonWithType:UIButtonTypeSystem];[self.start addTarget:self action:@selector(startHost) forControlEvents:UIControlEventTouchUpInside];
@@ -76,7 +97,7 @@ void fo3_native_host_stage(const char *stage,uint32_t value){
     self.importButton.enabled=self.gameData!=nil;self.start.enabled=self.gameData!=nil;
     [self.start setTitle:@"Experimental game boot (once)" forState:UIControlStateNormal];
 #else
-    self.status.text=@"Native host 0.15.0 — original synthetic PE and Win32 import test only. No game code.";
+    self.status.text=@"Native host 0.16.0 — original synthetic PE and Win32 import test only. No game code.";
     [self.start setTitle:@"Run native host fixture" forState:UIControlStateNormal];
 #endif
     NSDictionary *last=[NSDictionary dictionaryWithContentsOfURL:bootJournal()];
@@ -92,10 +113,32 @@ void fo3_native_host_stage(const char *stage,uint32_t value){
     [super viewDidLayoutSubviews];self.surfaceView.frame=self.view.bounds;
     CGRect r=UIEdgeInsetsInsetRect(self.view.bounds,self.view.safeAreaInsets);
     self.controls.frame=CGRectMake(CGRectGetMinX(r),CGRectGetMinY(r)+36,CGRectGetWidth(r),MAX(1,CGRectGetHeight(r)-36));
+    self.quality.frame=CGRectMake(CGRectGetMinX(r)+12,CGRectGetMinY(r)+76,MIN(CGRectGetWidth(r)-170,380),32);
+    self.metrics.frame=CGRectMake(CGRectGetMinX(r)+8,self.guestRunning?CGRectGetMinY(r):CGRectGetMinY(r)+116,MAX(1,CGRectGetWidth(r)-(self.guestRunning?160:16)),30);
     self.status.frame=CGRectMake(CGRectGetMinX(r)+12,CGRectGetMinY(r)+8,CGRectGetWidth(r)-24,64);
     self.start.frame=CGRectMake(CGRectGetMinX(r)+12,CGRectGetMaxY(r)-48,CGRectGetWidth(r)-24,44);
     self.reportButton.frame=self.guestRunning?CGRectMake(CGRectGetMaxX(r)-144,CGRectGetMinY(r),140,34):CGRectMake(CGRectGetMaxX(r)-150,CGRectGetMinY(r)+76,140,38);
     self.importButton.frame=CGRectMake(CGRectGetMinX(r)+12,CGRectGetMaxY(r)-96,CGRectGetWidth(r)-24,44);
+}
+- (void)qualityChanged{
+    if(self.started)return;
+    NSUInteger i=(NSUInteger)self.quality.selectedSegmentIndex;
+    [NSUserDefaults.standardUserDefaults setInteger:(NSInteger)i forKey:@"FO3Quality"];
+    self.selectedFPS=fo3_quality_profile((unsigned)i).fps;[self refreshMetrics];
+}
+- (void)pressureChanged:(NSNotification *)n{(void)n;dispatch_async(dispatch_get_main_queue(),^{[self refreshMetrics];});}
+- (void)didReceiveMemoryWarning{[super didReceiveMemoryWarning];[self.performance memoryWarning];[self refreshMetrics];}
+- (NSDictionary *)performanceReport{
+    NSMutableDictionary *r=[[self.performance sampleWithDevice:((CAMetalLayer *)self.surfaceView.layer).device requestedFPS:self.selectedFPS] mutableCopy];
+    FO3QualityProfile q=fo3_quality_profile((unsigned)self.quality.selectedSegmentIndex);
+    r[@"requestedWidth"]=@(q.width);r[@"requestedHeight"]=@(q.height);
+    return r;
+}
+- (void)refreshMetrics{
+    if(UIApplication.sharedApplication.applicationState==UIApplicationStateBackground)return;
+    NSDictionary *r=[self performanceReport];
+    NSString *fps=r[@"recentPresentedFPS"]?[NSString stringWithFormat:@"%.1f FPS",[r[@"recentPresentedFPS"] doubleValue]]:@"FPS pending";
+    self.metrics.text=[NSString stringWithFormat:@"%@ / cap %@ • %.0f MiB • %@",fps,r[@"effectiveFPSLimit"],[r[@"processFootprintBytes"] doubleValue]/1048576.0,r[@"thermal"]];
 }
 - (void)showBootReport{
     NSDictionary *last=[NSDictionary dictionaryWithContentsOfURL:bootJournal()]?:@{};
@@ -103,6 +146,7 @@ void fo3_native_host_stage(const char *stage,uint32_t value){
     FO3RenderStats r=fo3_render_stats();
     report[@"render"]=@{@"submitted":@(r.submissions),@"gpuCompleted":@(r.completed),@"gpuFailed":@(r.failed),@"presented":@(r.presented),@"withoutDrawable":@(r.without_drawable),@"decodedLevels":@(r.decoded_textures),@"textureFailures":@(r.texture_failures),@"peakUploadBytes":@(r.peak_upload)};
     report[@"input"]=[self.controls inputReport];
+    report[@"performance"]=[self performanceReport];
     FO3AudioStats audio=fo3_audio_stats();
     report[@"media"]=@{@"engineStarts":@(audio.events[FO3_AUDIO_START]),@"engineErrors":@(audio.events[FO3_AUDIO_ERROR]),@"interruptions":@(audio.events[FO3_AUDIO_INTERRUPT]),@"routeChanges":@(audio.events[FO3_AUDIO_ROUTE]),@"renderedPCMFrames":@(audio.rendered_frames),@"invalidCallbacks":@(audio.invalid_callbacks),@"movieOpens":@(audio.events[FO3_VIDEO_OPEN]),@"missingMovieCaches":@(audio.events[FO3_VIDEO_MISSING]),@"decodedMovieFrames":@(audio.events[FO3_VIDEO_DECODE]),@"movieErrors":@(audio.events[FO3_VIDEO_ERROR]),@"vorbisOpens":@(audio.events[FO3_VORBIS_OPEN]),@"vorbisErrors":@(audio.events[FO3_VORBIS_ERROR]),@"vorbisDecodedBytes":@(audio.vorbis_bytes),@"audibilityVerified":@NO,
 #ifdef FNV_HAVE_VORBIS
@@ -118,7 +162,7 @@ void fo3_native_host_stage(const char *stage,uint32_t value){
 }
 - (void)inactive:(NSNotification *)note{(void)note;[self.controls endInput];fo3_surface_active(NO);if(self.started)fnv_media_active(0);}
 - (void)active:(NSNotification *)note{(void)note;fo3_surface_active(YES);if(self.started)fnv_media_active(1);if(self.guestRunning)[self.controls beginInput];}
-- (void)dealloc{[NSNotificationCenter.defaultCenter removeObserver:self];}
+- (void)dealloc{[self.metricsTimer invalidate];[NSNotificationCenter.defaultCenter removeObserver:self];}
 #ifdef FO3_PRIVATE_AOT
 - (void)importFolder{
     if(self.started||!self.gameData)return;
@@ -142,10 +186,12 @@ void fo3_native_host_stage(const char *stage,uint32_t value){
 #endif
 - (void)startHost{
     if(self.started)return;
-    self.started=YES;self.start.enabled=NO;self.importButton.enabled=NO;
+    self.started=YES;self.start.enabled=NO;self.importButton.enabled=NO;self.quality.enabled=NO;
     self.status.text=@"Preparing one-shot native host…";
     fo3_native_host_stage("preflight",0);
-    fnv_display_configure_scaled(960,540,100);fnv_graphics_configure(FNV_UPSCALER_BILINEAR,0);fnv_display_set_max_fps(30);
+    FO3QualityProfile q=fo3_quality_profile((unsigned)self.quality.selectedSegmentIndex);
+    self.selectedFPS=q.fps;[self.performance updatePressure];
+    fnv_display_configure_scaled(q.width,q.height,100);fnv_graphics_configure(FNV_UPSCALER_BILINEAR,0);fnv_display_set_max_fps((int)q.fps);
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
         @autoreleasepool {
             NSString *failure=nil;NSString *exe=nil;NSData *bytes=nil;
@@ -186,13 +232,13 @@ void fo3_native_host_stage(const char *stage,uint32_t value){
 #ifndef FO3_PRIVATE_AOT
             setenv("FO3_RENDER_FIXTURE","1",1);
 #endif
-            if(failure){fo3_native_host_stage("preflight-rejected",0);dispatch_async(dispatch_get_main_queue(),^{self.status.text=failure;self.started=NO;self.start.enabled=YES;self.importButton.enabled=YES;});return;}
+            if(failure){fo3_native_host_stage("preflight-rejected",0);dispatch_async(dispatch_get_main_queue(),^{self.status.text=failure;self.started=NO;self.start.enabled=YES;self.importButton.enabled=YES;self.quality.enabled=YES;});return;}
             fo3_native_host_stage("preflight-accepted",audit.missing);
             dispatch_async(dispatch_get_main_queue(),^{self.status.text=[NSString stringWithFormat:@"Native host running… %u/%u static imports resolved",audit.resolved,info.imports];});
             char *argv[]={(char *)"Fallout3NativeHost",(char *)exe.fileSystemRepresentation,NULL};
 #ifdef FO3_PRIVATE_AOT
             dispatch_async(dispatch_get_main_queue(),^{
-                self.guestRunning=YES;self.start.hidden=YES;self.importButton.hidden=YES;
+                self.guestRunning=YES;self.start.hidden=YES;self.importButton.hidden=YES;self.quality.hidden=YES;
                 self.status.hidden=YES;[self.view setNeedsLayout];
                 if(UIApplication.sharedApplication.applicationState==UIApplicationStateActive)[self.controls beginInput];
             });
@@ -206,7 +252,7 @@ void fo3_native_host_stage(const char *stage,uint32_t value){
             result=[result stringByAppendingFormat:@"\nDirectSound offline: %d/%d (%s)",fo3_host_fixture_audio_result(),FO3_AUDIO_CHECKS,fo3_audio_fixture_failure()];
             [NSFileManager.defaultManager removeItemAtPath:exe.stringByDeletingLastPathComponent error:NULL];
 #endif
-            dispatch_async(dispatch_get_main_queue(),^{self.guestRunning=NO;[self.controls endInput];self.status.hidden=NO;self.status.text=result;});
+            dispatch_async(dispatch_get_main_queue(),^{self.guestRunning=NO;[self.controls endInput];self.status.hidden=NO;self.status.text=result;[self.view setNeedsLayout];});
         }
     });
 }
