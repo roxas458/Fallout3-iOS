@@ -1,5 +1,6 @@
 #include "HostFixture.h"
 #include "PEImage.h"
+#include "BootAudit.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -13,6 +14,11 @@ int main(void){
     if(!fo3_pe_inspect(bytes,sizeof bytes,&info,NULL,NULL,detail,sizeof detail)){
         fprintf(stderr,"PE fixture preflight: %s\n",detail);rmdir(dir);return 2;
     }
+    FO3BootAudit audit;
+    if(!fo3_boot_audit(bytes,sizeof bytes,&audit,detail,sizeof detail)||audit.resolved!=18||audit.missing){
+        fprintf(stderr,"Boot import audit failed (%u resolved, %u missing)\n",audit.resolved,audit.missing);rmdir(dir);return 2;
+    }
+    printf("Boot import audit: %u/%u resolved\n",audit.resolved,audit.pe.imports);
     FILE *file=fopen(path,"wb");if(!file){rmdir(dir);return 2;}
     size_t written=fwrite(bytes,1,sizeof bytes,file);int closed=fclose(file);
     if(written!=sizeof bytes||closed){unlink(path);rmdir(dir);return 2;}

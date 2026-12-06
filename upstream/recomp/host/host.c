@@ -215,19 +215,28 @@ static void raise_fd_limit(void) {
     fprintf(stderr, "[host] descriptor limit raised from %llu to %llu\n", (unsigned long long)was, (unsigned long long)want);
 }
 
+#ifdef FO3_IOS_NATIVE_HOST
+__attribute__((weak)) void fo3_native_host_stage(const char *stage,uint32_t value) {(void)stage;(void)value;}
+#define FO3_STAGE(stage,value) fo3_native_host_stage(stage,value)
+#else
+#define FO3_STAGE(stage,value) ((void)0)
+#endif
 int fnv_run_game(int argc, char **argv) {
     if (argc < 2) { fprintf(stderr, "usage: %s game.exe [args]\n", argv[0]); return 2; }
     install_fault_handler();
     void *p = fnv_reserve_guest();
     if (p == MAP_FAILED) { perror("reserve 4 GiB guest address space"); return 1; }
     MEM = p;
+    FO3_STAGE("guest-memory-reserved",0);
     // the game's main thread runs the frame: keep it on performance cores ahead of the game's workers
     // (a CLI process otherwise starts at default QoS and can land on efficiency cores)
     if (!getenv("FNV_NO_QOS")) pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
     raise_fd_limit();
     host_init_args(argc - 1, argv + 1);
     uint32_t entry = load_pe(argv[1]);
+    FO3_STAGE("pe-loaded",entry);
     bind_imports(host_image_base);
+    FO3_STAGE("imports-bound",(uint32_t)host_shimmed_count());
     script_ext_init();
     fprintf(stderr, "[host] image @%#x, entry %#x, %d imports (%d shimmed)\n", host_image_base, entry,
             host_import_count, host_shimmed_count());
@@ -235,13 +244,16 @@ int fnv_run_game(int argc, char **argv) {
     static CPU cpu;
     CPU *c = &cpu;
     host_thread_init(c, 1 << 20);
+    FO3_STAGE("main-thread-ready",0);
     ST(c->r + 4256, 0x027F, 2);              // FPU control word as the MSVC CRT expects
     // push a return address that ends the run cleanly
     uint32_t esp = (uint32_t)LD(c->r + 16, 4) - 4;
     memcpy(MEM + esp, &(uint32_t){HOST_EXIT_THUNK}, 4);
     ST(c->r + 16, esp, 4);
 
+    FO3_STAGE("entry-running",entry);
     int rc = host_run_guest(c, entry);
+    FO3_STAGE(rc?"entry-trapped":"entry-returned",(uint32_t)rc);
     if (rc) return 3;
     fprintf(stderr, "[host] entry returned, EAX=%#x\n", (uint32_t)LD(c->r, 4));
     return 0;

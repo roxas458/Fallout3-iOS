@@ -8,6 +8,7 @@
 #import "FNVNativeMedia.h"
 #include "FNVDisplay.h"
 #include "PEImage.h"
+#include "BootAudit.h"
 #include "host.h"
 #include <stdlib.h>
 #include <unistd.h>
@@ -18,6 +19,21 @@
 #endif
 extern int fnv_run_game(int argc,char **argv);
 extern int rt_has_fn(uint32_t address);
+static NSURL *bootJournal(void){
+    NSURL *base=[NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
+    if(!base)return nil;
+    NSURL *folder=[base URLByAppendingPathComponent:@"FO3BootLogs" isDirectory:YES];
+    if(![NSFileManager.defaultManager createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:NULL])return nil;
+    return [folder URLByAppendingPathComponent:@"LastBoot.plist"];
+}
+void fo3_native_host_stage(const char *stage,uint32_t value){
+    @autoreleasepool {
+        NSURL *url=bootJournal();if(!url)return;
+        NSDictionary *r=@{@"version":@"0.11.0",@"stage":[NSString stringWithUTF8String:stage],@"value":@(value),@"time":NSDate.date};
+        [r writeToURL:url error:NULL];
+    }
+}
+
 
 @interface FO3NativeView : UIView
 @end
@@ -29,6 +45,8 @@ extern int rt_has_fn(uint32_t address);
 @property(nonatomic,strong) UILabel *status;
 @property(nonatomic,strong) UIButton *start;
 @property(nonatomic,strong) UIButton *importButton;
+@property(nonatomic,strong) UIButton *reportButton;
+@property(nonatomic,copy) NSDictionary *auditResult;
 @property(nonatomic,strong) FO3GameData *gameData;
 @property(nonatomic,assign) BOOL started;
 @end
@@ -47,9 +65,14 @@ extern int rt_has_fn(uint32_t address);
     self.importButton.enabled=self.gameData!=nil;self.start.enabled=self.gameData!=nil;
     [self.start setTitle:@"Experimental game boot (once)" forState:UIControlStateNormal];
 #else
-    self.status.text=@"Native host 0.10.1 — original synthetic PE and Win32 import test only. No game code.";
+    self.status.text=@"Native host 0.11.0 — original synthetic PE and Win32 import test only. No game code.";
     [self.start setTitle:@"Run native host fixture" forState:UIControlStateNormal];
 #endif
+    NSDictionary *last=[NSDictionary dictionaryWithContentsOfURL:bootJournal()];
+    if(last[@"stage"])self.status.text=[self.status.text stringByAppendingFormat:@"\nPrevious boot stage: %@",last[@"stage"]];
+    self.reportButton=[UIButton buttonWithType:UIButtonTypeSystem];[self.reportButton setTitle:@"Boot report" forState:UIControlStateNormal];
+    [self.reportButton addTarget:self action:@selector(showBootReport) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:self.reportButton];
     [self.view addSubview:self.status];[self.view addSubview:self.start];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(inactive:) name:UIApplicationWillResignActiveNotification object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(active:) name:UIApplicationDidBecomeActiveNotification object:nil];
@@ -59,7 +82,16 @@ extern int rt_has_fn(uint32_t address);
     CGRect r=UIEdgeInsetsInsetRect(self.view.bounds,self.view.safeAreaInsets);
     self.status.frame=CGRectMake(CGRectGetMinX(r)+12,CGRectGetMinY(r)+8,CGRectGetWidth(r)-24,64);
     self.start.frame=CGRectMake(CGRectGetMinX(r)+12,CGRectGetMaxY(r)-48,CGRectGetWidth(r)-24,44);
+    self.reportButton.frame=CGRectMake(CGRectGetMaxX(r)-150,CGRectGetMinY(r)+76,140,38);
     self.importButton.frame=CGRectMake(CGRectGetMinX(r)+12,CGRectGetMaxY(r)-96,CGRectGetWidth(r)-24,44);
+}
+- (void)showBootReport{
+    NSDictionary *last=[NSDictionary dictionaryWithContentsOfURL:bootJournal()]?:@{};
+    NSMutableDictionary *report=[@{@"lastStage":last,@"imports":self.auditResult?:@{},@"menuVerified":@NO} mutableCopy];
+    NSString *summary=[report description];
+    UIActivityViewController *share=[[UIActivityViewController alloc] initWithActivityItems:@[summary] applicationActivities:nil];
+    share.popoverPresentationController.sourceView=self.reportButton;share.popoverPresentationController.sourceRect=self.reportButton.bounds;
+    [self presentViewController:share animated:YES completion:nil];
 }
 - (void)inactive:(NSNotification *)note{(void)note;fo3_surface_active(NO);if(self.started)fnv_media_active(0);}
 - (void)active:(NSNotification *)note{(void)note;fo3_surface_active(YES);if(self.started)fnv_media_active(1);}
@@ -89,6 +121,7 @@ extern int rt_has_fn(uint32_t address);
     if(self.started)return;
     self.started=YES;self.start.enabled=NO;self.importButton.enabled=NO;
     self.status.text=@"Preparing one-shot native host…";
+    fo3_native_host_stage("preflight",0);
     fnv_display_configure_scaled(960,540,100);fnv_graphics_configure(FNV_UPSCALER_BILINEAR,0);fnv_display_set_max_fps(30);
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
         @autoreleasepool {
@@ -111,16 +144,20 @@ extern int rt_has_fn(uint32_t address);
             if(!failure&&![bytes writeToFile:exe atomically:YES])failure=@"Fixture write failed";
             setenv("FNV_ROOT",dir.UTF8String,1);setenv("FNV_USER_DIR",dir.UTF8String,1);
 #endif
-            FO3PEInfo info;char detail[256];
-            if(!failure&&!fo3_pe_inspect(bytes.bytes,bytes.length,&info,NULL,NULL,detail,sizeof detail))failure=[NSString stringWithFormat:@"PE preflight: %s",detail];
+            FO3BootAudit audit={0};char detail[256];
+            if(!failure&&!fo3_boot_audit(bytes.bytes,bytes.length,&audit,detail,sizeof detail))failure=[NSString stringWithFormat:@"PE/import preflight: %s",detail];
+            FO3PEInfo info=audit.pe;
+            NSDictionary *coverage=@{@"imports":@(info.imports),@"resolved":@(audit.resolved),@"missing":@(audit.missing),@"firstMissing":[NSString stringWithUTF8String:audit.first_missing]?:@"",@"TLSDirectory":@(info.has_tls),@"delayImports":@(info.has_delay_imports)};
+            dispatch_async(dispatch_get_main_queue(),^{self.auditResult=coverage;});
             if(!failure&&!rt_has_fn(info.entry))failure=@"Entry missing from native AOT table";
 #ifdef FO3_PRIVATE_AOT
             if(!failure&&info.entry!=FO3_AOT_ENTRY)failure=@"AOT entry mismatch";
 #endif
             setenv("FNV_SCRIPT_EXT","0",1);setenv("FNV_STEAM_DISABLE","1",1);setenv("FNV_NO_TICKFIX","1",1);
             unsetenv("FNV_HEADLESS");
-            if(failure){dispatch_async(dispatch_get_main_queue(),^{self.status.text=failure;});return;}
-            dispatch_async(dispatch_get_main_queue(),^{self.status.text=@"Native host running (one attempt per process)…";});
+            if(failure){fo3_native_host_stage("preflight-rejected",0);dispatch_async(dispatch_get_main_queue(),^{self.status.text=failure;self.started=NO;self.start.enabled=YES;self.importButton.enabled=YES;});return;}
+            fo3_native_host_stage("preflight-accepted",audit.missing);
+            dispatch_async(dispatch_get_main_queue(),^{self.status.text=[NSString stringWithFormat:@"Native host running… %u/%u static imports resolved",audit.resolved,info.imports];});
             char *argv[]={(char *)"Fallout3NativeHost",(char *)exe.fileSystemRepresentation,NULL};
             int rc=fnv_run_game(2,argv);
 #ifdef FO3_PRIVATE_AOT

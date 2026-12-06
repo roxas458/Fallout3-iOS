@@ -29,7 +29,11 @@ jobs:
           xcrun --sdk iphoneos --show-sdk-version
           xcrun --sdk iphoneos clang --version
       - name: Portable parser and input tests
-        run: bash ios/test-host.sh
+        run: |
+          bash ios/test-host.sh
+          python3 -m py_compile ios/prepare-game.py ios/build-aot.py
+          bash -n ios/build-native-host.sh
+          python3 ios/prepare-game.py --help
       - name: Compile native iOS ARM64 probe
         run: bash ios/build-probe.sh
       - name: Verify and package diagnostic application
@@ -49,9 +53,9 @@ jobs:
       - name: Upload native host fixture
         uses: actions/upload-artifact@v4
         with:
-          name: Fallout3-iOS-0.10.1-native-host-fixture
+          name: Fallout3-iOS-0.11.0-native-host-fixture
           path: |
-            build/ios-native-host/Fallout3NativeHost-0.10.1-fixture-unsigned.ipa
+            build/ios-native-host/Fallout3NativeHost-0.11.0-fixture-unsigned.ipa
             build/ios-native-host/platform.txt
             build/ios-native-host/dependencies.txt
             build/ios-native-host/SHA256SUMS.txt

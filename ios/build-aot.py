@@ -2,6 +2,7 @@
 """Build a private ARM64 static archive from verified local MacBeth translation inputs.
 Builds a private archive only. Use build-native-host.sh --private-aot for experimental linking; never publish game code."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 from pathlib import Path
@@ -25,7 +26,9 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("inputs",type=Path,help="private extracted input package produced by tools/game_inputs.py")
     p.add_argument("--out",type=Path,required=True,help="new private directory outside the repository")
+    p.add_argument("--jobs",type=int,default=2)
     a=p.parse_args()
+    if not 1<=a.jobs<=8:p.error("--jobs must be 1..8")
     src=a.inputs.resolve();out=a.out.resolve()
     if out==ROOT or ROOT in out.parents:raise ValueError("Keep generated game code outside the public repository")
     exe=src/"Fallout3.exe";gen=src/"generated"
@@ -54,12 +57,13 @@ def main():
     if addresses!=sorted(set(addresses)) or base+entry not in addresses:raise ValueError("Entry missing or invalid dispatch table")
     sdk=subprocess.check_output(["xcrun","--sdk","iphoneos","--show-sdk-path"],text=True).strip()
     out.mkdir(parents=True,exist_ok=False)
-    objects=[]
-    for f in sources:
+    def compile_one(f):
         o=out/(f.stem+".o")
         run("xcrun","--sdk","iphoneos","clang","-target","arm64-apple-ios16.0","-isysroot",sdk,
-            "-O2","-std=gnu11","-DFNV_GAME_FALLOUT3","-I",ROOT/"upstream/recomp","-I",gen,"-c",f,"-o",o)
-        objects.append(o)
+            "-O1","-std=gnu11","-DFNV_GAME_FALLOUT3","-I",ROOT/"upstream/recomp","-I",gen,"-c",f,"-o",o)
+        return o
+    with ThreadPoolExecutor(max_workers=a.jobs) as pool:
+        objects=list(pool.map(compile_one,sources))
     listing=out/"objects.txt";listing.write_text("\n".join(str(o) for o in objects)+"\n")
     archive=out/"libFallout3AOT.a"
     run("xcrun","--sdk","iphoneos","libtool","-static","-o",archive,"-filelist",listing)

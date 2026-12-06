@@ -1,4 +1,4 @@
-# Fallout 3 iOS — 0.10.1 Native Host Stabilization
+# Fallout 3 iOS — 0.11.0 Game Boot Integration
 
 Experimental iOS platform target for MacBeth's Fallout 3 static recompilation pipeline.
 This milestone is a standalone native UIKit/Metal smoke-test application, not a playable game.
@@ -302,3 +302,30 @@ It is a host-side behavioral test, not an iPhoneOS or graphics execution
 test. The iPhoneOS artifact still requires signing and device testing.
 No real Fallout 3 inputs are supplied or included. The private AOT build
 remains unverified and is not part of this CI workflow.
+
+
+## 0.11.0 Game Boot Integration
+Run 47610133019 passed the 0.10.1 iOS build and seven-group ARM64 macOS
+behavioral fixture. The new owner-local pipeline uses the exact supported
+EXE hash, corresponding MacBeth metadata, installed Ghidra and maintained
+emitter. It preserves private per-stage logs and creates a local AOT
+archive before linking the private iOS host. No game-derived output is
+uploaded by the script or public CI.
+
+On a Mac with full Xcode, installed Ghidra and a licensed supported copy:
+```sh
+python3 ios/prepare-game.py --exe /path/to/Fallout3.exe \
+  --headless /path/to/ghidra/support/analyzeHeadless \
+  --out /private/new-fo3-work --jobs 2
+```
+All intermediate files remain outside Git. The resulting unsigned app
+requires normal signing and the matching imported game data. The new
+static import audit calls the actual host_find_shim resolver; a name match
+does not establish functional parity. Missing imports and TLS/delay flags
+are reported, not silently implemented. The public CLI asserts 18/18
+fixture imports resolve before guest execution. On-device Boot report
+shows static coverage and latest persistent boot milestone, including
+memory, image, imports, main thread, entry or trap. It is not crash
+symbolication or menu detection. Physical device, owner-local translation
+and private application boot remain unverified. No original EXE is available
+in CI. Steam services, codecs, real input and other gaps remain.
