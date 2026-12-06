@@ -12,6 +12,7 @@
 #include "PEImage.h"
 #include "BootAudit.h"
 #include "RenderTelemetry.h"
+#include "AudioTelemetry.h"
 #include "host.h"
 #include <stdlib.h>
 #include <unistd.h>
@@ -21,6 +22,7 @@
 #include "HostFixture.h"
 #include "RenderFixture.h"
 #include "InputFixture.h"
+#include "AudioFixture.h"
 #endif
 extern int fnv_run_game(int argc,char **argv);
 extern int rt_has_fn(uint32_t address);
@@ -34,7 +36,7 @@ static NSURL *bootJournal(void){
 void fo3_native_host_stage(const char *stage,uint32_t value){
     @autoreleasepool {
         NSURL *url=bootJournal();if(!url)return;
-        NSDictionary *r=@{@"version":@"0.14.0",@"stage":[NSString stringWithUTF8String:stage],@"value":@(value),@"time":NSDate.date};
+        NSDictionary *r=@{@"version":@"0.15.0",@"stage":[NSString stringWithUTF8String:stage],@"value":@(value),@"time":NSDate.date};
         [r writeToURL:url error:NULL];
     }
 }
@@ -74,7 +76,7 @@ void fo3_native_host_stage(const char *stage,uint32_t value){
     self.importButton.enabled=self.gameData!=nil;self.start.enabled=self.gameData!=nil;
     [self.start setTitle:@"Experimental game boot (once)" forState:UIControlStateNormal];
 #else
-    self.status.text=@"Native host 0.14.0 — original synthetic PE and Win32 import test only. No game code.";
+    self.status.text=@"Native host 0.15.0 — original synthetic PE and Win32 import test only. No game code.";
     [self.start setTitle:@"Run native host fixture" forState:UIControlStateNormal];
 #endif
     NSDictionary *last=[NSDictionary dictionaryWithContentsOfURL:bootJournal()];
@@ -101,6 +103,14 @@ void fo3_native_host_stage(const char *stage,uint32_t value){
     FO3RenderStats r=fo3_render_stats();
     report[@"render"]=@{@"submitted":@(r.submissions),@"gpuCompleted":@(r.completed),@"gpuFailed":@(r.failed),@"presented":@(r.presented),@"withoutDrawable":@(r.without_drawable),@"decodedLevels":@(r.decoded_textures),@"textureFailures":@(r.texture_failures),@"peakUploadBytes":@(r.peak_upload)};
     report[@"input"]=[self.controls inputReport];
+    FO3AudioStats audio=fo3_audio_stats();
+    report[@"media"]=@{@"engineStarts":@(audio.events[FO3_AUDIO_START]),@"engineErrors":@(audio.events[FO3_AUDIO_ERROR]),@"interruptions":@(audio.events[FO3_AUDIO_INTERRUPT]),@"routeChanges":@(audio.events[FO3_AUDIO_ROUTE]),@"renderedPCMFrames":@(audio.rendered_frames),@"invalidCallbacks":@(audio.invalid_callbacks),@"movieOpens":@(audio.events[FO3_VIDEO_OPEN]),@"missingMovieCaches":@(audio.events[FO3_VIDEO_MISSING]),@"decodedMovieFrames":@(audio.events[FO3_VIDEO_DECODE]),@"movieErrors":@(audio.events[FO3_VIDEO_ERROR]),@"vorbisOpens":@(audio.events[FO3_VORBIS_OPEN]),@"vorbisErrors":@(audio.events[FO3_VORBIS_ERROR]),@"vorbisDecodedBytes":@(audio.vorbis_bytes),@"audibilityVerified":@NO,
+#ifdef FNV_HAVE_VORBIS
+        @"vorbisLinked":@YES
+#else
+        @"vorbisLinked":@NO
+#endif
+    };
     NSString *summary=[report description];
     UIActivityViewController *share=[[UIActivityViewController alloc] initWithActivityItems:@[summary] applicationActivities:nil];
     share.popoverPresentationController.sourceView=self.reportButton;share.popoverPresentationController.sourceRect=self.reportButton.bounds;
@@ -193,6 +203,7 @@ void fo3_native_host_stage(const char *stage,uint32_t value){
 #else
             NSString *result=[NSString stringWithFormat:@"%@: %u/%d native host checks\nFailure: %s · host status %d",rc==0&&fo3_host_fixture_result()?@"PASS":@"FAIL",fo3_host_fixture_passed(),FO3_FIXTURE_CHECKS,fo3_host_fixture_failure(),rc];
             result=[result stringByAppendingFormat:@"\nD3D9: %s (%d) · Input: %d/6",fo3_render_fixture_detail(),fo3_host_fixture_render_result(),fo3_host_fixture_input_result()];
+            result=[result stringByAppendingFormat:@"\nDirectSound offline: %d/%d (%s)",fo3_host_fixture_audio_result(),FO3_AUDIO_CHECKS,fo3_audio_fixture_failure()];
             [NSFileManager.defaultManager removeItemAtPath:exe.stringByDeletingLastPathComponent error:NULL];
 #endif
             dispatch_async(dispatch_get_main_queue(),^{self.guestRunning=NO;[self.controls endInput];self.status.hidden=NO;self.status.text=result;});

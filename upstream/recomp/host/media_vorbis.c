@@ -7,6 +7,9 @@
 #include <stdlib.h>
 #include <time.h>
 #include "shims.h"
+#ifdef FO3_IOS_NATIVE_HOST
+#include "AudioTelemetry.h"
+#endif
 extern int host_run_guest(CPU *,uint32_t);
 static int trace_voice(void){static int on=-1;if(on<0)on=getenv("FNV_TRACE_VOICE")!=NULL;return on;}
 static uint64_t trace_ms(void){static uint64_t t0;uint64_t t=clock_gettime_nsec_np(CLOCK_UPTIME_RAW);if(!t0)t0=t;return (t-t0)/1000000ull;}
@@ -58,6 +61,9 @@ void ov_open_callbacks_(CPU *c){
             }
         }else result=OV_EFAULT;
     }
+#ifdef FO3_IOS_NATIVE_HOST
+    fo3_audio_event(result?FO3_VORBIS_ERROR:FO3_VORBIS_OPEN);
+#endif
     if(result)fprintf(stderr,"[vorbis] open failed error=%d guest=%#x caller=%#x\n",result,key,G32(REG(c,R_ESP)));
     pthread_mutex_unlock(&vorbis_lock);RET(c,(uint32_t)result,0);
 }
@@ -83,7 +89,12 @@ void ov_seekable_(CPU *c){pthread_mutex_lock(&vorbis_lock);VorbisContext *v=find
 void ov_read_(CPU *c){
     pthread_mutex_lock(&vorbis_lock);VorbisContext *v=find(ARG(c,0));uint32_t buffer=ARG(c,1),length=ARG(c,2),out=ARG(c,6);long result=OV_EINVAL;int stream=0;
     if(v&&length<=16u*1024*1024&&buffer<=0xffffffffu-length){v->cpu=c;result=ov_read(&v->native,(char*)MEM+buffer,(int)length,(int)ARG(c,3),(int)ARG(c,4),(int)ARG(c,5),&stream);if(v->callback_failed)result=OV_EREAD;if(out)P32(out,(uint32_t)stream);
-        if(result>0)v->bytes_read+=(uint64_t)result;
+        if(result>0){
+            v->bytes_read+=(uint64_t)result;
+#ifdef FO3_IOS_NATIVE_HOST
+            fo3_audio_vorbis_bytes((uint64_t)result);
+#endif
+        }
         else if(trace_voice()&&!v->eof_logged){v->eof_logged=1;fprintf(stderr,"[voice +%llums] ov_read eof/err=%ld guest=%#x bytes_read=%llu\n",(unsigned long long)trace_ms(),result,v->key,(unsigned long long)v->bytes_read);}}
     pthread_mutex_unlock(&vorbis_lock);RET(c,(uint32_t)result,0);
 }

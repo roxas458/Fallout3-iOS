@@ -3,6 +3,12 @@
 #include <pthread.h>
 #include "shims.h"
 #include "FNVNativeMedia.h"
+#ifdef FO3_IOS_NATIVE_HOST
+#include "AudioTelemetry.h"
+#define MEDIA_EVENT(e) fo3_audio_event(e)
+#else
+#define MEDIA_EVENT(e) ((void)0)
+#endif
 
 typedef struct {uint32_t guest,frames,rate,divisor;uintptr_t native;int paused;} BinkMovie;
 static BinkMovie movies[32];
@@ -26,12 +32,13 @@ static void BinkOpen_(CPU *c) {
     pthread_mutex_lock(&movie_lock);BinkMovie *slot=NULL;for(unsigned i=0;i<32;i++)if(!movies[i].guest){slot=&movies[i];break;}
     uintptr_t native=slot?fnv_video_open(cache):0;
     if(native){
+        MEDIA_EVENT(FO3_VIDEO_OPEN);
         guest=gmalloc(256);memset(MEM+guest,0,256);
         *slot=(BinkMovie){guest,frames,rate,divisor,native,0};
         P32(guest,width);P32(guest+4,height);P32(guest+8,frames);P32(guest+12,1);P32(guest+20,rate);P32(guest+24,divisor);
         P32(guest+32,ARG(c,1));P32(guest+40,word(header+4)+8);P32(guest+48,1);P32(guest+52,1);
         fprintf(stderr,"[bink] native cached playback path=%s %ux%u frames=%u guest=%#x caller=%#x\n",cache,width,height,frames,guest,G32(REG(c,R_ESP)));
-    }else fprintf(stderr,"[bink] native cache unavailable path=%s source=%s caller=%#x\n",cache,requested,G32(REG(c,R_ESP)));
+    }else {MEDIA_EVENT(FO3_VIDEO_MISSING);fprintf(stderr,"[bink] native cache unavailable path=%s source=%s caller=%#x\n",cache,requested,G32(REG(c,R_ESP)));}
     pthread_mutex_unlock(&movie_lock);RET(c,guest,2);
 }
 static void BinkOpenDirectSound_(CPU *c) { RET(c, 0, 1); }
@@ -39,7 +46,7 @@ static void BinkClose_(CPU *c) {pthread_mutex_lock(&movie_lock);BinkMovie *m=fin
 static void BinkNextFrame_(CPU *c) {pthread_mutex_lock(&movie_lock);BinkMovie *m=find_movie(ARG(c,0));if(m)P32(m->guest+12,G32(m->guest+12)+1);pthread_mutex_unlock(&movie_lock);RET(c,0,1);}
 static void BinkWait_(CPU *c) {uint32_t wait=0;pthread_mutex_lock(&movie_lock);BinkMovie *m=find_movie(ARG(c,0));if(m){double next=(G32(m->guest+12)-1)*(double)m->divisor/m->rate;wait=m->paused||fnv_video_time(m->native)+0.0001<next;}pthread_mutex_unlock(&movie_lock);RET(c,wait,1);}
 static void BinkPause_(CPU *c) {uint32_t previous=0;pthread_mutex_lock(&movie_lock);BinkMovie *m=find_movie(ARG(c,0));if(m){previous=m->paused;m->paused=!!ARG(c,1);fnv_video_pause(m->native,m->paused);}pthread_mutex_unlock(&movie_lock);RET(c,previous,2);}
-static void BinkDoFrame_(CPU *c) {pthread_mutex_lock(&movie_lock);BinkMovie *m=find_movie(ARG(c,0));if(m){uint32_t frame=G32(m->guest+12);int ok=fnv_video_decode(m->native,frame);P32(m->guest+16,frame);P32(m->guest+28,!ok);static unsigned reports;if((frame<=2||!ok)&&reports++<8)fprintf(stderr,"[bink] decode guest=%#x frame=%u ok=%d\n",m->guest,frame,ok);}pthread_mutex_unlock(&movie_lock);RET(c,0,1);}
+static void BinkDoFrame_(CPU *c) {pthread_mutex_lock(&movie_lock);BinkMovie *m=find_movie(ARG(c,0));if(m){uint32_t frame=G32(m->guest+12);int ok=fnv_video_decode(m->native,frame);MEDIA_EVENT(ok?FO3_VIDEO_DECODE:FO3_VIDEO_ERROR);P32(m->guest+16,frame);P32(m->guest+28,!ok);static unsigned reports;if((frame<=2||!ok)&&reports++<8)fprintf(stderr,"[bink] decode guest=%#x frame=%u ok=%d\n",m->guest,frame,ok);}pthread_mutex_unlock(&movie_lock);RET(c,0,1);}
 static void BinkCopyToBufferRect_(CPU *c) {
     uint32_t result=0,destination=ARG(c,1);int pitch=(int32_t)ARG(c,2);uint32_t height=ARG(c,3);
     pthread_mutex_lock(&movie_lock);BinkMovie *m=find_movie(ARG(c,0));

@@ -103,6 +103,11 @@ NSDictionary *FO3PrepareEnvironment(NSDictionary<NSString *,NSString *> *env){
         }
     }
     report[@"pluginListPreserved"]=@(existing);
+    NSArray *movies=[fm contentsOfDirectoryAtURL:[root URLByAppendingPathComponent:@"NativeMedia" isDirectory:YES] includingPropertiesForKeys:nil options:0 error:NULL];
+    NSUInteger caches=0;
+    for(NSURL *url in movies)if([fold(url.pathExtension) isEqualToString:@"mp4"]&&regular(url))caches++;
+    report[@"localMovieCaches"]=@(caches);
+    if(!caches)[warnings addObject:@"No local MP4 cache: original Bink movies may not play"];
     report[@"ready"]=@(errors.count==0);
     return report;
 }

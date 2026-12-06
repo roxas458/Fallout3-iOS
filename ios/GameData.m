@@ -170,6 +170,28 @@ static NSDictionary *inspect(NSURL *root, NSError **error) {
             BOOL isDir = NO;
             if (!safeItem(ini,&isDir,error) || isDir || !copyTree(ini,child(stage,@"Fallout_default.ini"),0,error)) return nil;
         }
+        // Optional owner-local converted movies, kept separate from original Data.
+        NSURL *media=findChild(folder,@"NativeMedia",error);
+        if(error&&*error)return nil;
+        if(media){
+            BOOL isDir=NO;
+            if(!safeItem(media,&isDir,error)||!isDir){fail(error,@"NativeMedia must be a folder");return nil;}
+            NSURL *dest=child(stage,@"NativeMedia");
+            if(![fm createDirectoryAtURL:dest withIntermediateDirectories:NO attributes:nil error:error])return nil;
+            NSArray *items=[fm contentsOfDirectoryAtURL:media includingPropertiesForKeys:keys() options:0 error:error];
+            if(!items)return nil;
+            NSMutableSet *seen=[NSMutableSet set];
+            for(NSURL *item in items){
+                if(![item.pathExtension.lowercaseString isEqualToString:@"mp4"])continue;
+                NSString *name=item.lastPathComponent,*folded=name.lowercaseString;
+                BOOL folderItem=NO;
+                if([seen containsObject:folded]||[name containsString:@"\\"]||!safeItem(item,&folderItem,error)||folderItem){
+                    fail(error,@"Invalid or duplicate NativeMedia movie");return nil;
+                }
+                [seen addObject:folded];
+                if(!copyTree(item,child(dest,name),0,error))return nil;
+            }
+        }
         NSDictionary *manifest = inspect(stage,error);
         if (!manifest) return nil;
         if (![manifest writeToURL:child(stage,@"Import.plist") error:error]) return nil;

@@ -2,6 +2,7 @@
 #include "PEImage.h"
 #include "BootAudit.h"
 #include "InputFixture.h"
+#include "AudioFixture.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -46,6 +47,7 @@ int main(void){
     int rc=fnv_run_game(2,args);
     printf("Native host fixture: %u/%d groups; failure=%s; host=%d\n",fo3_host_fixture_passed(),FO3_FIXTURE_CHECKS,fo3_host_fixture_failure(),rc);
     printf("Native input fixture: %d/6; failure=%s\n",fo3_host_fixture_input_result(),fo3_input_fixture_failure());
+    printf("Native audio fixture: %d/%d; failure=%s\n",fo3_host_fixture_audio_result(),FO3_AUDIO_CHECKS,fo3_audio_fixture_failure());
     unlink(path);rmdir(dir);
-    return rc||!fo3_host_fixture_result()||fo3_host_fixture_input_result()!=6?1:0;
+    return rc||!fo3_host_fixture_result()||fo3_host_fixture_input_result()!=6||fo3_host_fixture_audio_result()!=FO3_AUDIO_CHECKS?1:0;
 }

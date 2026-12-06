@@ -1,4 +1,4 @@
-# Fallout 3 iOS — 0.14.0 Native Gameplay Input
+# Fallout 3 iOS — 0.15.0 Audio & Media Compatibility
 
 Experimental iOS platform target for MacBeth's Fallout 3 static recompilation pipeline.
 This milestone is a standalone native UIKit/Metal smoke-test application, not a playable game.
@@ -408,3 +408,29 @@ convention. Use the correct slot, with named constants and explicit thunk
 name validation before invoking it. Do not bypass or weaken any input
 assertions. No production input mappings are changed by this correction.
 Repeat CI to verify the six behavioral checks; device testing remains pending.
+
+
+## 0.15.0 Audio & Media Compatibility
+Run 47613031423 passed the corrected 0.14.0 input tests. The public CI now
+builds the pinned public Ogg/Vorbis sources separately for iOS 16 and macOS
+ARM64, links the existing guest Vorbisfile bridge, retains codec licenses,
+and tests a generated mono signal through native Vorbis encode/decode.
+No game audio or media is included. The private local build still accepts
+a validated --codec-prefix, and does not automatically download tools.
+Five new DirectSound COM tests exercise PCM creation, wrapped Lock/Unlock,
+sample mixing/end, looping and stop. The test deliberately suppresses
+hardware output and is not an audible-playback test. Mobile output checks
+buffer lengths and channels before mixing, tracks starts, errors, route
+changes, interruptions and frames; pause/resume and media-service reset
+are handled by the mobile native host. The Bink bridge reports cache opens,
+missing caches and frame decode results; Vorbis reports opens and bytes.
+
+Owner-local optional media conversion: with an installed FFmpeg supporting
+Bink decode and H.264 encode, run
+`python3 ios/prepare-media.py --game /path/to/your/Fallout3`.
+Original .bik files are untouched; local NativeMedia/*.mp4 is imported
+alongside Data. Existing caches are preserved and duplicate stems rejected.
+Native Bink decoding is NOT implemented; only converted local media is
+supported. Import checks only file shape, not playback or timing.
+Real game voice/music/radio, movie timing, physical-device audio output
+and private game execution remain unverified. CI must still pass.

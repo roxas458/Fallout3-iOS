@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - 'ios/**'
+      - 'tools/build_codecs.py'
+      - 'tools/native_codecs.py'
       - 'upstream/recomp/**'
       - 'macos/FNV*.h'
       - 'macos/FNV*.c'
@@ -18,7 +20,7 @@ concurrency:
 jobs:
   validation:
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,7 +33,7 @@ jobs:
       - name: Portable parser and input tests
         run: |
           bash ios/test-host.sh
-          python3 -m py_compile ios/prepare-game.py ios/build-aot.py tools/build_codecs.py
+          python3 -m py_compile ios/prepare-game.py ios/prepare-media.py ios/build-aot.py tools/build_codecs.py
           bash -n ios/build-native-host.sh
           python3 ios/prepare-game.py --help
       - name: Compile native iOS ARM64 probe
@@ -48,18 +50,26 @@ jobs:
             build/ios-validation/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 7
+      - name: Build pinned public iOS Ogg and Vorbis
+        run: python3 tools/build_codecs.py ios --deployment-target 16.0 --out build/fo3-codecs-ios
       - name: Compile and link native game host fixture
+        env:
+          FO3_CODEC_PREFIX: ${{ github.workspace }}/build/fo3-codecs-ios/prefix
         run: bash ios/build-native-host.sh
       - name: Upload native host fixture
         uses: actions/upload-artifact@v4
         with:
-          name: Fallout3-iOS-0.14.0-native-host-fixture
+          name: Fallout3-iOS-0.15.0-native-host-fixture
           path: |
-            build/ios-native-host/Fallout3NativeHost-0.14.0-fixture-unsigned.ipa
+            build/ios-native-host/Fallout3NativeHost-0.15.0-fixture-unsigned.ipa
             build/ios-native-host/platform.txt
             build/ios-native-host/dependencies.txt
             build/ios-native-host/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 7
+      - name: Build pinned public macOS Ogg and Vorbis
+        run: python3 tools/build_codecs.py macos --out build/fo3-codecs-macos
       - name: Execute native host fixture on ARM64 macOS
+        env:
+          FO3_CODEC_PREFIX: ${{ github.workspace }}/build/fo3-codecs-macos/prefix
         run: bash ios/build-native-host.sh --host-test
