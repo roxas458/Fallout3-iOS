@@ -4,7 +4,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 R="$ROOT/upstream/recomp"; H="$R/host"; M="$ROOT/macos"
 SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
 PRIVATE=0
-EXTRA=()
+EXTRA=(-DFO3_PUBLIC_HOST_FIXTURE)
 if [[ $# -eq 0 ]]; then
     OUT="$ROOT/build/ios-native-host"
 elif [[ $# -eq 4 && "$1" == "--private-aot" && "$3" == "--out" ]]; then

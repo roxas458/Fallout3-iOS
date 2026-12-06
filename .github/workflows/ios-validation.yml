@@ -34,6 +34,16 @@ jobs:
         run: bash ios/build-probe.sh
       - name: Verify and package diagnostic application
         run: bash ios/package-probe.sh
+      - name: Upload unsigned device probe
+        uses: actions/upload-artifact@v4
+        with:
+          name: Fallout3-iOS-0.9.2-unsigned-validation
+          path: |
+            build/ios-validation/Fallout3Probe-0.9.2-unsigned.ipa
+            build/ios-validation/validation.txt
+            build/ios-validation/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
       - name: Compile and link native game host fixture
         run: bash ios/build-native-host.sh
       - name: Upload native host fixture
@@ -45,15 +55,5 @@ jobs:
             build/ios-native-host/platform.txt
             build/ios-native-host/dependencies.txt
             build/ios-native-host/SHA256SUMS.txt
-          if-no-files-found: error
-          retention-days: 7
-      - name: Upload unsigned device probe
-        uses: actions/upload-artifact@v4
-        with:
-          name: Fallout3-iOS-0.9.2-unsigned-validation
-          path: |
-            build/ios-validation/Fallout3Probe-0.9.2-unsigned.ipa
-            build/ios-validation/validation.txt
-            build/ios-validation/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 7

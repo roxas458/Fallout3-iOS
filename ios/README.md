@@ -274,3 +274,10 @@ execution, real guest input overlay, missing imports and TLS callback
 coverage, lifecycle/worker teardown, licensed local AOT inputs, Vorbis
 codecs (not linked), local Bink conversion, Steam integration and actual
 menu/gameplay. No assertion of working Fallout 3 is made.
+
+### 0.10.0 initial CI follow-up
+Run 47609373561 compiled and packaged the existing 0.9.2 probe but stopped
+before compiling the new host: the system Bash 3 treats an empty array
+expansion as unbound under set -u. Keep a nonempty public-mode compiler flag.
+Upload the independent platform probe before the native-host step, so a host
+failure no longer prevents access to the already verified diagnostic artifact.
