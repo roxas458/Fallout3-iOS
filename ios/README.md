@@ -1,4 +1,4 @@
-# Fallout 3 iOS — 0.11.0 Game Boot Integration
+# Fallout 3 iOS — 0.12.0 Game Environment Compatibility
 
 Experimental iOS platform target for MacBeth's Fallout 3 static recompilation pipeline.
 This milestone is a standalone native UIKit/Metal smoke-test application, not a playable game.
@@ -329,3 +329,27 @@ memory, image, imports, main thread, entry or trap. It is not crash
 symbolication or menu detection. Physical device, owner-local translation
 and private application boot remain unverified. No original EXE is available
 in CI. Steam services, codecs, real input and other gaps remain.
+
+
+## 0.12.0 Game Environment Compatibility
+Run 47610406460 passed the 0.11.0 public validation. Before private boot,
+GameEnvironment checks ESM/ESP and BSA signatures, resolves archive names in
+the owner's INI case-insensitively and reports absent configured archives.
+It seeds absent Fallout.ini/FalloutPrefs.ini from owner-local configuration
+and creates a base-only plugins.txt in LocalAppData/Fallout3 when absent;
+existing profile files are not overwritten. Existing plugin lists are
+checked for missing masters/plugins. Official DLC masters are listed but
+not automatically activated; archive/header checks do not prove gameplay.
+Relative Windows paths in FO3_IOS_NATIVE_HOST now use FNV_ROOT rather than
+UIKit's working directory; existing save/INI redirections remain. CI adds
+four synthetic environment checks and three real resolver checks.
+
+Optional owner-local Ogg/Vorbis support: build the pinned public codec
+sources with `python3 tools/build_codecs.py ios --deployment-target 16.0
+--out /private/codecs` (one command), then pass
+`--codec-prefix /private/codecs/prefix` to prepare-game.py.
+The native build validates the manifest and links static libraries plus
+their licenses. The public default CI does not build codecs; this optional
+path and real game audio remain untested. Original Bink decoding and actual
+Gamebryo BSA/ESM parsing, DLC load order and game startup still require
+owner-local game inputs and device testing.

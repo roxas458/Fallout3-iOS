@@ -4,6 +4,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
+#include <sys/stat.h>
+#include <string.h>
+extern void host_path(const char *,char *,size_t);
 extern int fnv_run_game(int argc,char **argv);
 int main(void){
     char dir[]="/tmp/fo3-native-host.XXXXXX";
@@ -25,6 +28,19 @@ int main(void){
     setenv("FNV_ROOT",dir,1);setenv("FNV_USER_DIR",dir,1);
     setenv("FNV_HEADLESS","1",1);setenv("FNV_SCRIPT_EXT","0",1);
     setenv("FNV_STEAM_DISABLE","1",1);setenv("FNV_NO_TICKFIX","1",1);
+    char resolved[1024],profile[512],save[512];
+    snprintf(profile,sizeof profile,"%s/profile",dir);snprintf(save,sizeof save,"%s/saves",dir);
+    setenv("FNV_PROFILE_INI_DIR",profile,1);setenv("FNV_SAVES_DIR",save,1);
+    struct stat expected,actual;
+    host_path("fallout3.EXE",resolved,sizeof resolved);
+    if(stat(path,&expected)||stat(resolved,&actual)||expected.st_ino!=actual.st_ino||expected.st_dev!=actual.st_dev){fprintf(stderr,"Relative path resolution failed\n");unlink(path);rmdir(dir);return 2;}
+    host_path("C:\\Games\\Fallout3\\UserDocuments\\My Games\\Fallout3\\Fallout.ini",resolved,sizeof resolved);
+    char wanted[1024];snprintf(wanted,sizeof wanted,"%s/Fallout.ini",profile);
+    if(strcmp(resolved,wanted)){fprintf(stderr,"INI redirect failed\n");unlink(path);rmdir(dir);return 2;}
+    host_path("UserDocuments\\My Games\\Fallout3\\Saves\\test.fos",resolved,sizeof resolved);
+    snprintf(wanted,sizeof wanted,"%s/test.fos",save);
+    if(strcmp(resolved,wanted)){fprintf(stderr,"Save redirect failed\n");unlink(path);rmdir(dir);return 2;}
+    printf("Win32 path fixture: 3/3 passed\n");
     char *args[]={(char *)"fo3-host-test",path,NULL};
     int rc=fnv_run_game(2,args);
     printf("Native host fixture: %u/%d groups; failure=%s; host=%d\n",fo3_host_fixture_passed(),FO3_FIXTURE_CHECKS,fo3_host_fixture_failure(),rc);

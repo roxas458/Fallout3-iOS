@@ -42,6 +42,23 @@ SDK="$(xcrun --sdk "$PLATFORM" --show-sdk-path)"
 APP="$OUT/Fallout3NativeHost.app"; OBJ="$OUT/obj"; mkdir -p "$APP" "$OBJ"
 FLAGS=(-target "$TARGET" -isysroot "$SDK" -O2 -Wall -Wno-unused-parameter -DFNV_GAME_FALLOUT3 -DFO3_IOS_NATIVE_HOST -DFO3_IOS_COMPACT_DISPATCH -I"$R" -I"$H" -I"$M" -I"$ROOT/ios")
 objects=()
+if [[ -n "${FO3_CODEC_PREFIX:-}" ]]; then
+    CODEC_PLATFORM=ios
+    if [[ $CLI -eq 1 ]]; then CODEC_PLATFORM=macos; fi
+    CODEC="$(python3 - "$ROOT" "$FO3_CODEC_PREFIX" "$CODEC_PLATFORM" <<'PY'
+import sys,json
+from pathlib import Path
+sys.path.insert(0,str(Path(sys.argv[1])/"tools"))
+from native_codecs import validate
+p=validate(sys.argv[2],sys.argv[3])
+m=json.loads((p/"codec-manifest.json").read_text())
+if sys.argv[3]=="ios" and m.get("deployment_target")!="16.0":
+    raise ValueError("Build codecs specifically for iOS 16.0")
+print(p)
+PY
+)"
+    EXTRA+=(-DFNV_HAVE_VORBIS -I"$CODEC/include")
+fi
 failed=0
 compile() {
     local src="$1" obj="$OBJ/$(basename "$1").o"
@@ -70,7 +87,10 @@ compile "$H/d3d9_metal.m" -fobjc-arc
 compile "$ROOT/ios/NativeSurface.m" -fobjc-arc
 compile "$ROOT/ios/PEImage.c" -std=gnu11
 compile "$ROOT/ios/BootAudit.c" -std=gnu11
-if [[ $CLI -eq 0 ]]; then compile "$ROOT/ios/GameData.m" -fobjc-arc; fi
+if [[ $CLI -eq 0 ]]; then
+    compile "$ROOT/ios/GameData.m" -fobjc-arc
+    compile "$ROOT/ios/GameEnvironment.m" -fobjc-arc
+fi
 if [[ $CLI -eq 1 ]]; then
     compile "$ROOT/ios/NativeHostCLI.c" -std=gnu11
 else
@@ -80,6 +100,10 @@ if [[ $PRIVATE -eq 1 ]]; then
     objects+=("$AOT/libFallout3AOT.a")
 else
     compile "$ROOT/ios/HostFixture.c" -std=gnu11
+fi
+if [[ -n "${FO3_CODEC_PREFIX:-}" ]]; then
+    objects+=("$CODEC/lib/libvorbisfile.a" "$CODEC/lib/libvorbis.a" "$CODEC/lib/libogg.a")
+    mkdir -p "$APP/Licenses"; cp "$CODEC/licenses/ogg-COPYING" "$CODEC/licenses/vorbis-COPYING" "$APP/Licenses/"
 fi
 if [[ $failed -ne 0 ]]; then
     echo "$failed source file(s) failed; skipping link" >&2
@@ -92,6 +116,8 @@ if [[ $CLI -eq 1 ]]; then
       -framework AVFoundation -framework AVKit -framework AudioToolbox -framework CoreMedia -framework CoreVideo \
       -o "$OUT/fo3-host-test"
     "$OUT/fo3-host-test"
+    xcrun --sdk macosx clang -target arm64-apple-macos14.0 -isysroot "$SDK" -fobjc-arc -framework Foundation "$ROOT/ios/GameEnvironment.m" "$ROOT/ios/GameEnvironmentTest.m" -o "$OUT/fo3-environment-test"
+    "$OUT/fo3-environment-test"
     exit 0
 fi
 echo "Link native iOS host"
@@ -113,8 +139,8 @@ if [[ $PRIVATE -eq 0 ]]; then
     mkdir "$STAGE/Payload"; ditto "$APP" "$STAGE/Payload/Fallout3NativeHost.app"
     BIN="$STAGE/Payload/Fallout3NativeHost.app/Fallout3NativeHost"
     if codesign -dv "$BIN" >/dev/null 2>&1; then codesign --remove-signature "$BIN"; fi
-    IPA="$OUT/Fallout3NativeHost-0.11.0-fixture-unsigned.ipa"; rm -f "$IPA"
+    IPA="$OUT/Fallout3NativeHost-0.12.0-fixture-unsigned.ipa"; rm -f "$IPA"
     ditto -c -k --keepParent "$STAGE/Payload" "$IPA"; unzip -tq "$IPA"
-    (cd "$OUT" && shasum -a 256 Fallout3NativeHost-0.11.0-fixture-unsigned.ipa > SHA256SUMS.txt)
+    (cd "$OUT" && shasum -a 256 Fallout3NativeHost-0.12.0-fixture-unsigned.ipa > SHA256SUMS.txt)
 fi
 echo "Native host output: $APP; no device execution verified"

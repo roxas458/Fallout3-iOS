@@ -31,7 +31,7 @@ jobs:
       - name: Portable parser and input tests
         run: |
           bash ios/test-host.sh
-          python3 -m py_compile ios/prepare-game.py ios/build-aot.py
+          python3 -m py_compile ios/prepare-game.py ios/build-aot.py tools/build_codecs.py
           bash -n ios/build-native-host.sh
           python3 ios/prepare-game.py --help
       - name: Compile native iOS ARM64 probe
@@ -53,9 +53,9 @@ jobs:
       - name: Upload native host fixture
         uses: actions/upload-artifact@v4
         with:
-          name: Fallout3-iOS-0.11.0-native-host-fixture
+          name: Fallout3-iOS-0.12.0-native-host-fixture
           path: |
-            build/ios-native-host/Fallout3NativeHost-0.11.0-fixture-unsigned.ipa
+            build/ios-native-host/Fallout3NativeHost-0.12.0-fixture-unsigned.ipa
             build/ios-native-host/platform.txt
             build/ios-native-host/dependencies.txt
             build/ios-native-host/SHA256SUMS.txt

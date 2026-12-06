@@ -28,6 +28,7 @@ def main():
     parser.add_argument("--headless",type=Path,required=True,help="Installed Ghidra support/analyzeHeadless")
     parser.add_argument("--out",type=Path,required=True,help="New private work directory outside the repository")
     parser.add_argument("--jobs",type=int,default=2)
+    parser.add_argument("--codec-prefix",type=Path,help="Optional validated iOS 16 Ogg/Vorbis build prefix")
     args=parser.parse_args()
     exe=args.exe.resolve(); headless=args.headless.resolve(); out=args.out.resolve()
     if not outside(out) or not outside(exe) or out.exists():parser.error("Original EXE and new output must be outside Git repository")
@@ -49,7 +50,7 @@ def main():
     if sha(local)!=digest:raise ValueError("EXE changed while copying")
     stages=out/"BuildState.json"
     def state(stage,status):
-        temp=out/"BuildState.tmp";temp.write_text(json.dumps({"version":"0.11.0","edition":edition,"sha256":digest,"stage":stage,"status":status},indent=2));temp.replace(stages)
+        temp=out/"BuildState.tmp";temp.write_text(json.dumps({"version":"0.12.0","edition":edition,"sha256":digest,"stage":stage,"status":status},indent=2));temp.replace(stages)
     def step(stage,cmd,env=None):
         state(stage,"running");print(stage,flush=True)
         try:
@@ -69,7 +70,9 @@ def main():
     step("validate-inputs",[sys.executable,ROOT/"tools/game_inputs.py","unpack",archive,inputs,"--archive-sha256",sha(archive),"--exe-sha256",digest])
     aot=out/"aot"
     step("compile-aot",[sys.executable,ROOT/"ios/build-aot.py",inputs,"--out",aot,"--jobs",str(args.jobs)])
-    step("link-native-host",["bash",ROOT/"ios/build-native-host.sh","--private-aot",aot,"--out",out/"native-host"])
+    link_env=os.environ.copy()
+    if args.codec_prefix:link_env["FO3_CODEC_PREFIX"]=str(args.codec_prefix.resolve())
+    step("link-native-host",["bash",ROOT/"ios/build-native-host.sh","--private-aot",aot,"--out",out/"native-host"],link_env)
     state("complete","unsigned-private-app-built")
     print("Private app:",out/"native-host/Fallout3NativeHost.app")
     print("Requires owner signing, matching imported game data and physical-device validation.")

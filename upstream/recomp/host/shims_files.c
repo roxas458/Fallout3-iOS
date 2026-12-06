@@ -258,6 +258,11 @@ static void normalize_win_path(const char *win, char *rel_out, size_t rel_n, int
         if (*p == '\\' || *p == '/') p++;
         prefix = user_dir; user = 1;
     }
+#ifdef FO3_IOS_NATIVE_HOST
+    // Unlike the desktop launcher, UIKit starts outside the imported install.
+    // Relative guest paths must use the explicitly configured game root.
+    if (!prefix && root && root[0] && p[0] != '/' && p[0] != '\\') prefix = root;
+#endif
     char rel[1024]; size_t k = 0;
     for (; *p && k < sizeof rel - 1; p++) rel[k++] = *p == '\\' ? '/' : *p;
     rel[k] = 0;

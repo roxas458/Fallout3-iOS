@@ -6,7 +6,9 @@ PINS={'ogg':('v1.3.5','e1774cd77f471443541596e09078e78fdc342e4f'),
       'vorbis':('v1.3.7','0657aee69dec8508a0011f47f3b69d7538e9d262')}
 def run(args,**kw):subprocess.run([str(x) for x in args],check=True,**kw)
 def main():
-    p=argparse.ArgumentParser();p.add_argument('platform',choices=['ios','macos']);p.add_argument('--out',type=Path,required=True);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('platform',choices=['ios','macos']);p.add_argument('--out',type=Path,required=True);p.add_argument('--deployment-target',choices=['16.0','18.0']);a=p.parse_args()
+    if a.platform=='macos' and a.deployment_target:p.error('Deployment override is iOS-only')
+    deployment=(a.deployment_target or '18.0') if a.platform=='ios' else '14.0'
     out=a.out.resolve();out.mkdir(parents=True,exist_ok=True);prefix=out/'prefix'
     sdk='iphoneos' if a.platform=='ios' else 'macosx'
     sdkpath=subprocess.check_output(['xcrun','--sdk',sdk,'--show-sdk-path'],text=True).strip()
@@ -19,7 +21,7 @@ def main():
         build=out/(name+'-build')
         common=['cmake','-S',source,'-B',build,'-DCMAKE_BUILD_TYPE=Release','-DCMAKE_C_COMPILER='+compiler,
           '-DCMAKE_OSX_ARCHITECTURES=arm64','-DCMAKE_OSX_SYSROOT='+sdkpath,
-          '-DCMAKE_OSX_DEPLOYMENT_TARGET='+('18.0' if a.platform=='ios' else '14.0'),
+          '-DCMAKE_OSX_DEPLOYMENT_TARGET='+deployment,
           '-DCMAKE_SYSTEM_NAME='+('iOS' if a.platform=='ios' else 'Darwin'),
           '-DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY','-DCMAKE_POLICY_VERSION_MINIMUM=3.5',
           '-DCMAKE_INSTALL_PREFIX='+str(prefix),'-DCMAKE_PREFIX_PATH='+str(prefix),
@@ -29,7 +31,7 @@ def main():
         licenses=prefix/'licenses';licenses.mkdir(exist_ok=True);shutil.copyfile(source/'COPYING',licenses/(name+'-COPYING'))
     for name in ['ogg','vorbis','vorbisfile','vorbisenc']:
         assert (prefix/'lib'/('lib'+name+'.a')).is_file(),name
-    manifest={'platform':a.platform,'architecture':'arm64','pins':PINS,'sdk':sdkpath,'files':{}}
+    manifest={'platform':a.platform,'architecture':'arm64','deployment_target':deployment,'pins':PINS,'sdk':sdkpath,'files':{}}
     for f in prefix.rglob('*'):
         if f.is_file():manifest['files'][str(f.relative_to(prefix))]=hashlib.sha256(f.read_bytes()).hexdigest()
     (prefix/'codec-manifest.json').write_text(json.dumps(manifest,indent=2))

@@ -5,6 +5,7 @@
 #import <CommonCrypto/CommonDigest.h>
 #import "NativeSurface.h"
 #import "GameData.h"
+#import "GameEnvironment.h"
 #import "FNVNativeMedia.h"
 #include "FNVDisplay.h"
 #include "PEImage.h"
@@ -29,7 +30,7 @@ static NSURL *bootJournal(void){
 void fo3_native_host_stage(const char *stage,uint32_t value){
     @autoreleasepool {
         NSURL *url=bootJournal();if(!url)return;
-        NSDictionary *r=@{@"version":@"0.11.0",@"stage":[NSString stringWithUTF8String:stage],@"value":@(value),@"time":NSDate.date};
+        NSDictionary *r=@{@"version":@"0.12.0",@"stage":[NSString stringWithUTF8String:stage],@"value":@(value),@"time":NSDate.date};
         [r writeToURL:url error:NULL];
     }
 }
@@ -47,6 +48,7 @@ void fo3_native_host_stage(const char *stage,uint32_t value){
 @property(nonatomic,strong) UIButton *importButton;
 @property(nonatomic,strong) UIButton *reportButton;
 @property(nonatomic,copy) NSDictionary *auditResult;
+@property(nonatomic,copy) NSDictionary *environmentResult;
 @property(nonatomic,strong) FO3GameData *gameData;
 @property(nonatomic,assign) BOOL started;
 @end
@@ -65,7 +67,7 @@ void fo3_native_host_stage(const char *stage,uint32_t value){
     self.importButton.enabled=self.gameData!=nil;self.start.enabled=self.gameData!=nil;
     [self.start setTitle:@"Experimental game boot (once)" forState:UIControlStateNormal];
 #else
-    self.status.text=@"Native host 0.11.0 — original synthetic PE and Win32 import test only. No game code.";
+    self.status.text=@"Native host 0.12.0 — original synthetic PE and Win32 import test only. No game code.";
     [self.start setTitle:@"Run native host fixture" forState:UIControlStateNormal];
 #endif
     NSDictionary *last=[NSDictionary dictionaryWithContentsOfURL:bootJournal()];
@@ -87,7 +89,7 @@ void fo3_native_host_stage(const char *stage,uint32_t value){
 }
 - (void)showBootReport{
     NSDictionary *last=[NSDictionary dictionaryWithContentsOfURL:bootJournal()]?:@{};
-    NSMutableDictionary *report=[@{@"lastStage":last,@"imports":self.auditResult?:@{},@"menuVerified":@NO} mutableCopy];
+    NSMutableDictionary *report=[@{@"lastStage":last,@"imports":self.auditResult?:@{},@"environment":self.environmentResult?:@{},@"menuVerified":@NO} mutableCopy];
     NSString *summary=[report description];
     UIActivityViewController *share=[[UIActivityViewController alloc] initWithActivityItems:@[summary] applicationActivities:nil];
     share.popoverPresentationController.sourceView=self.reportButton;share.popoverPresentationController.sourceRect=self.reportButton.bounds;
@@ -135,7 +137,12 @@ void fo3_native_host_stage(const char *stage,uint32_t value){
                 NSMutableString *hex=[NSMutableString string];for(unsigned i=0;i<sizeof digest;i++)[hex appendFormat:@"%02x",digest[i]];
                 if(![hex isEqualToString:@FO3_AOT_SHA256])failure=@"EXE does not match the statically linked AOT identity";
             }
-            if(!failure)for(NSString *key in env)setenv(key.UTF8String,env[key].UTF8String,1);
+            if(!failure){
+                NSDictionary *report=FO3PrepareEnvironment(env);
+                dispatch_async(dispatch_get_main_queue(),^{self.environmentResult=report;});
+                if(![report[@"ready"] boolValue])failure=[NSString stringWithFormat:@"Environment: %@",[report[@"errors"] componentsJoinedByString:@"; "]];
+                else for(NSString *key in env)setenv(key.UTF8String,env[key].UTF8String,1);
+            }
 #else
             uint8_t fixture[FO3_FIXTURE_SIZE];fo3_host_fixture_bytes(fixture);bytes=[NSData dataWithBytes:fixture length:sizeof fixture];
             NSString *dir=[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
