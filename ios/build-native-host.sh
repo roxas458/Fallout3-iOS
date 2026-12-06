@@ -2,11 +2,16 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 R="$ROOT/upstream/recomp"; H="$R/host"; M="$ROOT/macos"
-SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+PLATFORM=iphoneos
+TARGET=arm64-apple-ios16.0
+CLI=0
 PRIVATE=0
 EXTRA=(-DFO3_PUBLIC_HOST_FIXTURE)
 if [[ $# -eq 0 ]]; then
     OUT="$ROOT/build/ios-native-host"
+elif [[ $# -eq 1 && "$1" == "--host-test" ]]; then
+    CLI=1; PLATFORM=macosx; TARGET=arm64-apple-macos14.0
+    OUT="$ROOT/build/native-host-test"
 elif [[ $# -eq 4 && "$1" == "--private-aot" && "$3" == "--out" ]]; then
     PRIVATE=1
     AOT="$(cd "$2" && pwd)"; OUT="$4"
@@ -33,15 +38,16 @@ else
     echo "Usage: $0 [--private-aot /private/aot --out /private/new-output]" >&2
     exit 2
 fi
+SDK="$(xcrun --sdk "$PLATFORM" --show-sdk-path)"
 APP="$OUT/Fallout3NativeHost.app"; OBJ="$OUT/obj"; mkdir -p "$APP" "$OBJ"
-FLAGS=(-target arm64-apple-ios16.0 -isysroot "$SDK" -O2 -Wall -Wno-unused-parameter -DFNV_GAME_FALLOUT3 -DFO3_IOS_NATIVE_HOST -DFO3_IOS_COMPACT_DISPATCH -I"$R" -I"$H" -I"$M" -I"$ROOT/ios")
+FLAGS=(-target "$TARGET" -isysroot "$SDK" -O2 -Wall -Wno-unused-parameter -DFNV_GAME_FALLOUT3 -DFO3_IOS_NATIVE_HOST -DFO3_IOS_COMPACT_DISPATCH -I"$R" -I"$H" -I"$M" -I"$ROOT/ios")
 objects=()
 failed=0
 compile() {
     local src="$1" obj="$OBJ/$(basename "$1").o"
     shift
     echo "Compile ${src#"$ROOT/"}"
-    if xcrun --sdk iphoneos clang "${FLAGS[@]}" "${EXTRA[@]}" "$@" -c "$src" -o "$obj"; then
+    if xcrun --sdk "$PLATFORM" clang "${FLAGS[@]}" "${EXTRA[@]}" "$@" -c "$src" -o "$obj"; then
         objects+=("$obj")
     else
         echo "Compilation failed: $src" >&2
@@ -63,8 +69,12 @@ compile "$H/dshow.m" -fobjc-arc
 compile "$H/d3d9_metal.m" -fobjc-arc
 compile "$ROOT/ios/NativeSurface.m" -fobjc-arc
 compile "$ROOT/ios/PEImage.c" -std=gnu11
-compile "$ROOT/ios/GameData.m" -fobjc-arc
-compile "$ROOT/ios/NativeHostApp.m" -fobjc-arc
+if [[ $CLI -eq 0 ]]; then compile "$ROOT/ios/GameData.m" -fobjc-arc; fi
+if [[ $CLI -eq 1 ]]; then
+    compile "$ROOT/ios/NativeHostCLI.c" -std=gnu11
+else
+    compile "$ROOT/ios/NativeHostApp.m" -fobjc-arc
+fi
 if [[ $PRIVATE -eq 1 ]]; then
     objects+=("$AOT/libFallout3AOT.a")
 else
@@ -74,8 +84,17 @@ if [[ $failed -ne 0 ]]; then
     echo "$failed source file(s) failed; skipping link" >&2
     exit 1
 fi
+if [[ $CLI -eq 1 ]]; then
+    xcrun --sdk "$PLATFORM" clang "${FLAGS[@]}" "${objects[@]}" \
+      -framework CoreGraphics -framework Foundation -framework QuartzCore \
+      -framework Metal -framework MetalFX -framework ImageIO -framework UniformTypeIdentifiers \
+      -framework AVFoundation -framework AVKit -framework AudioToolbox -framework CoreMedia -framework CoreVideo \
+      -o "$OUT/fo3-host-test"
+    "$OUT/fo3-host-test"
+    exit 0
+fi
 echo "Link native iOS host"
-xcrun --sdk iphoneos clang "${FLAGS[@]}" "${objects[@]}" \
+xcrun --sdk "$PLATFORM" clang "${FLAGS[@]}" "${objects[@]}" \
   -framework UIKit -framework CoreGraphics -framework Foundation -framework QuartzCore \
   -framework Metal -framework MetalFX -framework ImageIO -framework UniformTypeIdentifiers \
   -framework AVFoundation -framework AVKit -framework AudioToolbox -framework CoreMedia -framework CoreVideo \
@@ -93,8 +112,8 @@ if [[ $PRIVATE -eq 0 ]]; then
     mkdir "$STAGE/Payload"; ditto "$APP" "$STAGE/Payload/Fallout3NativeHost.app"
     BIN="$STAGE/Payload/Fallout3NativeHost.app/Fallout3NativeHost"
     if codesign -dv "$BIN" >/dev/null 2>&1; then codesign --remove-signature "$BIN"; fi
-    IPA="$OUT/Fallout3NativeHost-0.10.0-fixture-unsigned.ipa"; rm -f "$IPA"
+    IPA="$OUT/Fallout3NativeHost-0.10.1-fixture-unsigned.ipa"; rm -f "$IPA"
     ditto -c -k --keepParent "$STAGE/Payload" "$IPA"; unzip -tq "$IPA"
-    (cd "$OUT" && shasum -a 256 Fallout3NativeHost-0.10.0-fixture-unsigned.ipa > SHA256SUMS.txt)
+    (cd "$OUT" && shasum -a 256 Fallout3NativeHost-0.10.1-fixture-unsigned.ipa > SHA256SUMS.txt)
 fi
 echo "Native host output: $APP; no device execution verified"

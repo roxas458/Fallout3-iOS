@@ -1,4 +1,4 @@
-# Fallout 3 iOS — 0.10.0 Native Game Runtime Integration
+# Fallout 3 iOS — 0.10.1 Native Host Stabilization
 
 Experimental iOS platform target for MacBeth's Fallout 3 static recompilation pipeline.
 This milestone is a standalone native UIKit/Metal smoke-test application, not a playable game.
@@ -290,3 +290,15 @@ addresses, preserving fault-safe speculative reads. macOS behavior remains
 unchanged. The native-host build now collects compile failures across all
 translation units before failing the job; it never links partial objects.
 New build and physical-device validation are still required.
+
+
+## 0.10.1 native host stabilization
+CI run 47609644124 successfully linked and packaged the original 0.10.0
+iPhoneOS host. The fixture now binds 18 real imports and reports seven
+groups: IAT, process/thread identity, last error, timer, TLS, guest heap
+and event synchronization. The new --host-test mode builds the same common
+host sources for ARM64 macOS and executes the original synthetic fixture.
+It is a host-side behavioral test, not an iPhoneOS or graphics execution
+test. The iPhoneOS artifact still requires signing and device testing.
+No real Fallout 3 inputs are supplied or included. The private AOT build
+remains unverified and is not part of this CI workflow.

@@ -47,7 +47,7 @@ extern int rt_has_fn(uint32_t address);
     self.importButton.enabled=self.gameData!=nil;self.start.enabled=self.gameData!=nil;
     [self.start setTitle:@"Experimental game boot (once)" forState:UIControlStateNormal];
 #else
-    self.status.text=@"Native host 0.10.0 — original synthetic PE and Win32 import test only. No game code.";
+    self.status.text=@"Native host 0.10.1 — original synthetic PE and Win32 import test only. No game code.";
     [self.start setTitle:@"Run native host fixture" forState:UIControlStateNormal];
 #endif
     [self.view addSubview:self.status];[self.view addSubview:self.start];
@@ -104,7 +104,7 @@ extern int rt_has_fn(uint32_t address);
             }
             if(!failure)for(NSString *key in env)setenv(key.UTF8String,env[key].UTF8String,1);
 #else
-            uint8_t fixture[1024];fo3_host_fixture_bytes(fixture);bytes=[NSData dataWithBytes:fixture length:sizeof fixture];
+            uint8_t fixture[FO3_FIXTURE_SIZE];fo3_host_fixture_bytes(fixture);bytes=[NSData dataWithBytes:fixture length:sizeof fixture];
             NSString *dir=[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
             if(![NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL])failure=@"Fixture folder creation failed";
             exe=[dir stringByAppendingPathComponent:@"Fallout3.exe"];
@@ -126,7 +126,7 @@ extern int rt_has_fn(uint32_t address);
 #ifdef FO3_PRIVATE_AOT
             NSString *result=[NSString stringWithFormat:@"Guest entry returned, host status %d. This does not certify gameplay.",rc];
 #else
-            NSString *result=rc==0&&fo3_host_fixture_result()?@"PASS: real PE loader, IAT, TEB, AOT dispatch and two Win32 imports":@"FAIL: native host fixture";
+            NSString *result=[NSString stringWithFormat:@"%@: %u/%d native host checks\nFailure: %s · host status %d",rc==0&&fo3_host_fixture_result()?@"PASS":@"FAIL",fo3_host_fixture_passed(),FO3_FIXTURE_CHECKS,fo3_host_fixture_failure(),rc];
             [NSFileManager.defaultManager removeItemAtPath:exe.stringByDeletingLastPathComponent error:NULL];
 #endif
             dispatch_async(dispatch_get_main_queue(),^{self.status.text=result;});
