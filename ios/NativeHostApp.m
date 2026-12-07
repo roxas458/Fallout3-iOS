@@ -48,7 +48,7 @@ static NSString *readTrapJournal(NSURL *url){
 void fo3_native_host_stage(const char *stage,uint32_t value){
     @autoreleasepool {
         NSURL *url=bootJournal();if(!url)return;
-        NSDictionary *r=@{@"version":@"0.17.0",@"stage":[NSString stringWithUTF8String:stage],@"value":@(value),@"time":NSDate.date};
+        NSDictionary *r=@{@"version":@"0.18.0",@"stage":[NSString stringWithUTF8String:stage],@"value":@(value),@"time":NSDate.date};
         [r writeToURL:url error:NULL];
     }
 }
@@ -111,8 +111,12 @@ void fo3_native_host_stage(const char *stage,uint32_t value){
     [self.importButton addTarget:self action:@selector(importFolder) forControlEvents:UIControlEventTouchUpInside];[self.view addSubview:self.importButton];
     self.importButton.enabled=self.gameData!=nil;self.start.enabled=self.gameData!=nil;
     [self.start setTitle:@"Experimental game boot (once)" forState:UIControlStateNormal];
+#ifdef FO3_AOT_LINK_TEST
+    self.status.text=@"Synthetic AOT linkage test — no original game code. Boot disabled.";
+    self.start.enabled=NO;self.importButton.enabled=NO;
+#endif
 #else
-    self.status.text=@"Native host 0.17.0 — original synthetic PE and Win32 import test only. No game code.";
+    self.status.text=@"Native host 0.18.0 — original synthetic PE and Win32 import test only. No game code.";
     [self.start setTitle:@"Run native host fixture" forState:UIControlStateNormal];
 #endif
     NSDictionary *last=[NSDictionary dictionaryWithContentsOfURL:bootJournal()];
@@ -223,6 +227,9 @@ void fo3_native_host_stage(const char *stage,uint32_t value){
 #endif
 - (void)startHost{
     if(self.started)return;
+#ifdef FO3_AOT_LINK_TEST
+    return;
+#endif
     self.started=YES;self.start.enabled=NO;self.importButton.enabled=NO;self.quality.enabled=NO;
     self.status.text=@"Preparing one-shot native host…";
     if(self.priorBoot.count)[self.priorBoot writeToURL:journalSibling(@"PreviousBoot.plist") error:NULL];

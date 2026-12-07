@@ -50,7 +50,7 @@ def main():
     if sha(local)!=digest:raise ValueError("EXE changed while copying")
     stages=out/"BuildState.json"
     def state(stage,status):
-        temp=out/"BuildState.tmp";temp.write_text(json.dumps({"version":"0.12.0","edition":edition,"sha256":digest,"stage":stage,"status":status},indent=2));temp.replace(stages)
+        temp=out/"BuildState.tmp";temp.write_text(json.dumps({"version":"0.18.0","edition":edition,"sha256":digest,"stage":stage,"status":status},indent=2));temp.replace(stages)
     def step(stage,cmd,env=None):
         state(stage,"running");print(stage,flush=True)
         try:
@@ -64,6 +64,8 @@ def main():
     env=os.environ.copy();env.update(XDG_CONFIG_HOME=str(config),GHIDRA_HEADLESS_MAXMEM="4G")
     step("ghidra",[headless,project,"FO3Local","-import",local,"-noanalysis","-scriptPath",ROOT/"tools/ghidra","-postScript","ApplyMetadataAndDump.java",symbols,pcode,"-log",out/"ghidra.log","-scriptlog",out/"ghidra-script.log"],env)
     step("translate",[sys.executable,ROOT/"tools/translate/emit.py",pcode,generated,"--extra",symbols/"extra_entries.json"])
+    report=json.loads((generated/"emit_report.json").read_text())
+    print(f"Emitted entries: {report['emitted']}; skipped functions: {report['skipped']} (not all guest paths may work)",flush=True)
     archive=out/"private-inputs.zip"
     step("pack",[sys.executable,ROOT/"tools/game_inputs.py","pack","--exe",local,"--generated",generated,"--generator",ROOT/"tools/translate/emit.py","--out",archive])
     inputs=out/"inputs"
@@ -73,7 +75,11 @@ def main():
     link_env=os.environ.copy()
     if args.codec_prefix:link_env["FO3_CODEC_PREFIX"]=str(args.codec_prefix.resolve())
     step("link-native-host",["bash",ROOT/"ios/build-native-host.sh","--private-aot",aot,"--out",out/"native-host"],link_env)
-    state("complete","unsigned-private-app-built")
-    print("Private app:",out/"native-host/Fallout3NativeHost.app")
+    receipt=json.loads((out/"native-host/PrivateBuild.json").read_text())
+    ipa=out/"native-host/Fallout3-iOS-0.18.0-private-unsigned.ipa"
+    if receipt["exe_sha256"]!=digest or sha(ipa)!=receipt["ipa_sha256"] or not receipt["aot_linked"]:raise ValueError("Private build receipt mismatch")
+    state("complete","unsigned-private-ipa-built")
+    print("Private IPA:",ipa)
+    print("Build receipt:",out/"native-host/PrivateBuild.json")
     print("Requires owner signing, matching imported game data and physical-device validation.")
 if __name__=="__main__":main()

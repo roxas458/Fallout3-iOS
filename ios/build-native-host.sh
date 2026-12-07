@@ -6,13 +6,26 @@ PLATFORM=iphoneos
 TARGET=arm64-apple-ios16.0
 CLI=0
 PRIVATE=0
+LINK_TEST=0
 EXTRA=(-DFO3_PUBLIC_HOST_FIXTURE)
 if [[ $# -eq 0 ]]; then
     OUT="$ROOT/build/ios-native-host"
 elif [[ $# -eq 1 && "$1" == "--host-test" ]]; then
     CLI=1; PLATFORM=macosx; TARGET=arm64-apple-macos14.0
     OUT="$ROOT/build/native-host-test"
+elif [[ $# -eq 2 && "$1" == "--aot-link-test" ]]; then
+    PRIVATE=1; LINK_TEST=1
+    OUT="$2"
+    python3 - "$ROOT" "$OUT" <<'PY'
+import pathlib,sys
+root,out=map(lambda x:pathlib.Path(x).resolve(),sys.argv[1:])
+if out==root or root in out.parents or out.exists():raise SystemExit("Synthetic AOT output must be new and outside repo")
+out.mkdir(parents=True,mode=0o700)
+(out/"AOTIdentity.h").write_text('#define FO3_AOT_SHA256 "'+'0'*64+'"\n#define FO3_AOT_ENTRY 4198400u\n')
+PY
+    EXTRA=(-DFO3_PRIVATE_AOT -DFO3_AOT_LINK_TEST -I"$OUT")
 elif [[ $# -eq 4 && "$1" == "--private-aot" && "$3" == "--out" ]]; then
+    umask 077
     PRIVATE=1
     AOT="$(cd "$2" && pwd)"; OUT="$4"
     python3 - "$ROOT" "$AOT" "$OUT" <<'PY'
@@ -105,7 +118,13 @@ else
     compile "$ROOT/ios/TouchController.m" -fobjc-arc
     compile "$ROOT/ios/GameplayOverlay.m" -fobjc-arc
 fi
-if [[ $PRIVATE -eq 1 ]]; then
+if [[ $LINK_TEST -eq 1 ]]; then
+    xcrun --sdk iphoneos clang "${FLAGS[@]}" -std=gnu11 -c "$ROOT/ios/AOTLinkFixtureEntry.c" -o "$OBJ/aot-entry.o"
+    xcrun --sdk iphoneos clang "${FLAGS[@]}" -std=gnu11 -c "$ROOT/ios/AOTLinkFixtureTable.c" -o "$OBJ/aot-table.o"
+    xcrun --sdk iphoneos libtool -static -o "$OUT/libSyntheticAOT.a" "$OBJ/aot-entry.o" "$OBJ/aot-table.o"
+    objects+=("$OUT/libSyntheticAOT.a")
+elif [[ $PRIVATE -eq 1 ]]; then
+    test "$(xcrun lipo -archs "$AOT/libFallout3AOT.a")" = arm64
     objects+=("$AOT/libFallout3AOT.a")
 else
     compile "$ROOT/ios/HostFixture.c" -std=gnu11
@@ -150,14 +169,42 @@ xcrun vtool -show-build "$APP/Fallout3NativeHost" | tee "$OUT/platform.txt"
 grep -Eq 'platform[[:space:]]+IOS$' "$OUT/platform.txt"
 xcrun otool -L "$APP/Fallout3NativeHost" | tee "$OUT/dependencies.txt"
 if grep -Eq 'AppKit.framework|/opt/homebrew/|/usr/local/|libunicorn|libmtld3d' "$OUT/dependencies.txt"; then exit 1; fi
-# Public fixture IPA only. Private binaries remain local and require owner signing.
+# Verify archive linkage independently of the public host fixture.
+if [[ $PRIVATE -eq 1 ]]; then
+    xcrun nm -gU "$APP/Fallout3NativeHost" > "$OUT/aot-symbols.txt"
+    for symbol in _rt_fn_addr _rt_fn_ptr _rt_fn_count; do
+        grep -Eq "[[:space:]]${symbol}$" "$OUT/aot-symbols.txt"
+    done
+    if grep -Eq '[[:space:]]_fo3_host_fixture_bytes
 if [[ $PRIVATE -eq 0 ]]; then
     STAGE="$(mktemp -d)"; trap 'rm -rf "$STAGE"' EXIT
     mkdir "$STAGE/Payload"; ditto "$APP" "$STAGE/Payload/Fallout3NativeHost.app"
     BIN="$STAGE/Payload/Fallout3NativeHost.app/Fallout3NativeHost"
     if codesign -dv "$BIN" >/dev/null 2>&1; then codesign --remove-signature "$BIN"; fi
-    IPA="$OUT/Fallout3NativeHost-0.17.0-fixture-unsigned.ipa"; rm -f "$IPA"
+    IPA="$OUT/Fallout3NativeHost-0.18.0-fixture-unsigned.ipa"; rm -f "$IPA"
     ditto -c -k --keepParent "$STAGE/Payload" "$IPA"; unzip -tq "$IPA"
-    (cd "$OUT" && shasum -a 256 Fallout3NativeHost-0.17.0-fixture-unsigned.ipa > SHA256SUMS.txt)
+    (cd "$OUT" && shasum -a 256 Fallout3NativeHost-0.18.0-fixture-unsigned.ipa > SHA256SUMS.txt)
+fi
+echo "Native host output: $APP; no device execution verified"
+ "$OUT/aot-symbols.txt"; then
+        echo "Unexpected public host fixture in private link" >&2; exit 1
+    fi
+    if [[ $LINK_TEST -eq 1 ]]; then
+        /usr/libexec/PlistBuddy -c 'Set :CFBundleDisplayName FO3 AOT Link Test' "$APP/Info.plist"
+        /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier dev.fallout3ios.aotlinktest' "$APP/Info.plist"
+        echo "PASS: synthetic AOT archive linked with private UIKit host; no game code"
+    else
+        python3 "$ROOT/ios/package-private.py" --app "$APP" --identity "$AOT/AOTIdentity.json" --out "$OUT"
+    fi
+fi
+# Public fixture IPA only; owner-local game IPA is generated separately above.
+if [[ $PRIVATE -eq 0 ]]; then
+    STAGE="$(mktemp -d)"; trap 'rm -rf "$STAGE"' EXIT
+    mkdir "$STAGE/Payload"; ditto "$APP" "$STAGE/Payload/Fallout3NativeHost.app"
+    BIN="$STAGE/Payload/Fallout3NativeHost.app/Fallout3NativeHost"
+    if codesign -dv "$BIN" >/dev/null 2>&1; then codesign --remove-signature "$BIN"; fi
+    IPA="$OUT/Fallout3NativeHost-0.18.0-fixture-unsigned.ipa"; rm -f "$IPA"
+    ditto -c -k --keepParent "$STAGE/Payload" "$IPA"; unzip -tq "$IPA"
+    (cd "$OUT" && shasum -a 256 Fallout3NativeHost-0.18.0-fixture-unsigned.ipa > SHA256SUMS.txt)
 fi
 echo "Native host output: $APP; no device execution verified"

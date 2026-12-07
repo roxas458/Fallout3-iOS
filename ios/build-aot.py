@@ -5,6 +5,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import struct
@@ -29,7 +30,9 @@ def main():
     p.add_argument("--jobs",type=int,default=2)
     a=p.parse_args()
     if not 1<=a.jobs<=8:p.error("--jobs must be 1..8")
+    os.umask(0o077)
     src=a.inputs.resolve();out=a.out.resolve()
+    if src==ROOT or ROOT in src.parents:raise ValueError("Keep original and generated inputs outside repository")
     if out==ROOT or ROOT in out.parents:raise ValueError("Keep generated game code outside the public repository")
     exe=src/"Fallout3.exe";gen=src/"generated"
     manifest=json.loads((src/"input-manifest.json").read_text())
@@ -54,6 +57,9 @@ def main():
     match=re.search(r"rt_fn_addr\[\]\s*=\s*\{([^}]*)\}",table)
     if not match:raise ValueError("No generated dispatch address table")
     addresses=[int(x.strip().rstrip("uU"),16) for x in match.group(1).split(",") if x.strip()]
+    count=re.search(r"const int rt_fn_count\s*=\s*(\d+)\s*;",table)
+    pointers=re.search(r"rt_fn_ptr\[\]\s*=\s*\{([^}]*)\}",table)
+    if not count or not pointers or int(count.group(1))!=len(addresses) or len([x for x in pointers.group(1).split(",") if x.strip()])!=len(addresses):raise ValueError("Dispatch table count mismatch")
     if addresses!=sorted(set(addresses)) or base+entry not in addresses:raise ValueError("Entry missing or invalid dispatch table")
     sdk=subprocess.check_output(["xcrun","--sdk","iphoneos","--show-sdk-path"],text=True).strip()
     out.mkdir(parents=True,exist_ok=False)

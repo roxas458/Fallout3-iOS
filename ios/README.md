@@ -492,3 +492,32 @@ successful real game startup. The public tests include journal bounds,
 classification, sanitized names and a separate process invoking an
 intentionally missing synthetic import through the actual host dispatcher.
 Physical-device lifecycle and native crash reports are not yet verified.
+
+
+## 0.18.0 Private Game Build
+Run 47624004959 passed all 0.17.0 checks. The public workflow now also
+compiles the private UIKit branch and statically links an original
+two-function ARM64 test archive. This is a separate, non-uploaded app
+with an explicit synthetic label and disabled game boot. Public fixture
+IPA remains independent.
+
+For an owner-local build on a Mac with full Xcode, installed Ghidra and
+a licensed supported GOG or Steam executable, run:
+```sh
+python3 ios/prepare-game.py --exe /path/to/Fallout3.exe \
+  --headless /path/to/ghidra/support/analyzeHeadless \
+  --out /private/new-fo3-work --jobs 2
+```
+Optional --codec-prefix points at validated iOS 16 codecs. All original
+and generated files stay outside Git. The tool records the emitter's
+skipped-function count, validates table lengths, entry and digest, links
+the archive and verifies symbols, architecture and platform. The private
+package allowlists the native executable, Info.plist and codec licenses
+only; it excludes original EXE, Data, generated sources and saves.
+Output is native-host/Fallout3-iOS-0.18.0-private-unsigned.ipa with
+PrivateBuild.json (SHA-256, AOT identity, function count, unsigned/device
+untested). Use normal owner signing and import the same licensed game
+folder on device. No actual private AOT build was run here; the original
+EXE is not available. The emitter can generate fallback stubs that trap
+on iOS: successful linking does not imply that all x86 functions were
+translated or that the menu works.
