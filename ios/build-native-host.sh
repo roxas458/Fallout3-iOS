@@ -48,7 +48,7 @@ out.mkdir(parents=True)
 PY
     EXTRA=(-DFO3_PRIVATE_AOT -I"$OUT")
 else
-    echo "Usage: $0 [--private-aot /private/aot --out /private/new-output]" >&2
+    echo "Usage: $0 [--host-test | --aot-link-test /new/tmp | --private-aot /private/aot --out /private/new-output]" >&2
     exit 2
 fi
 SDK="$(xcrun --sdk "$PLATFORM" --show-sdk-path)"

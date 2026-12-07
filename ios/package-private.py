@@ -39,7 +39,7 @@ def main():
     binary=app/"Fallout3NativeHost"
     if subprocess.check_output(["xcrun","lipo","-archs",binary],text=True).strip()!="arm64":p.error("Not arm64")
     platform=subprocess.check_output(["xcrun","vtool","-show-build",binary],text=True)
-    if not any(line.strip()=="platform IOS" for line in platform.splitlines()):p.error("Not an iPhoneOS executable")
+    if not any(line.split()==["platform","IOS"] for line in platform.splitlines()):p.error("Not an iPhoneOS executable")
     symbols=subprocess.check_output(["xcrun","nm","-gU",binary],text=True)
     names={line.split()[-1] for line in symbols.splitlines() if line.split()}
     if not {"_rt_fn_addr","_rt_fn_ptr","_rt_fn_count"}<=names or "_fo3_host_fixture_bytes" in names or "_fo3_synthetic_entry" in names:p.error("Missing game dispatch table or synthetic fixture detected")
