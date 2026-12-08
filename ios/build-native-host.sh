@@ -173,20 +173,9 @@ if grep -Eq 'AppKit.framework|/opt/homebrew/|/usr/local/|libunicorn|libmtld3d' "
 if [[ $PRIVATE -eq 1 ]]; then
     xcrun nm -gU "$APP/Fallout3NativeHost" > "$OUT/aot-symbols.txt"
     for symbol in _rt_fn_addr _rt_fn_ptr _rt_fn_count; do
-        grep -Eq "[[:space:]]${symbol}$" "$OUT/aot-symbols.txt"
+        awk -v sym="$symbol" '$NF == sym {found=1} END {exit !found}' "$OUT/aot-symbols.txt"
     done
-    if grep -Eq '[[:space:]]_fo3_host_fixture_bytes
-if [[ $PRIVATE -eq 0 ]]; then
-    STAGE="$(mktemp -d)"; trap 'rm -rf "$STAGE"' EXIT
-    mkdir "$STAGE/Payload"; ditto "$APP" "$STAGE/Payload/Fallout3NativeHost.app"
-    BIN="$STAGE/Payload/Fallout3NativeHost.app/Fallout3NativeHost"
-    if codesign -dv "$BIN" >/dev/null 2>&1; then codesign --remove-signature "$BIN"; fi
-    IPA="$OUT/Fallout3NativeHost-0.18.0-fixture-unsigned.ipa"; rm -f "$IPA"
-    ditto -c -k --keepParent "$STAGE/Payload" "$IPA"; unzip -tq "$IPA"
-    (cd "$OUT" && shasum -a 256 Fallout3NativeHost-0.18.0-fixture-unsigned.ipa > SHA256SUMS.txt)
-fi
-echo "Native host output: $APP; no device execution verified"
- "$OUT/aot-symbols.txt"; then
+    if awk '$NF == "_fo3_host_fixture_bytes" {found=1} END {exit !found}' "$OUT/aot-symbols.txt"; then
         echo "Unexpected public host fixture in private link" >&2; exit 1
     fi
     if [[ $LINK_TEST -eq 1 ]]; then
