@@ -242,8 +242,10 @@ void fo3_native_host_stage(const char *stage,uint32_t value){
         @autoreleasepool {
             NSString *failure=nil;NSString *exe=nil;NSData *bytes=nil;
 #ifdef FO3_PRIVATE_AOT
-            NSDictionary *env=[self.gameData runtimeEnvironment];exe=[env[@"FNV_ROOT"] stringByAppendingPathComponent:@"Fallout3.exe"];
-            bytes=[NSData dataWithContentsOfFile:exe options:NSDataReadingMappedIfSafe error:NULL];
+            NSDictionary<NSString *, NSString *> *env=[self.gameData runtimeEnvironment];
+            NSString *root=env[@"FNV_ROOT"];
+            if(root.length)exe=[root stringByAppendingPathComponent:@"Fallout3.exe"];
+            bytes=exe?[NSData dataWithContentsOfFile:exe options:NSDataReadingMappedIfSafe error:NULL]:nil;
             if(!bytes||bytes.length>128u*1024u*1024u)failure=@"Import a supported executable first";
             if(!failure){
                 unsigned char digest[CC_SHA256_DIGEST_LENGTH];CC_SHA256(bytes.bytes,(CC_LONG)bytes.length,digest);
@@ -254,7 +256,17 @@ void fo3_native_host_stage(const char *stage,uint32_t value){
                 NSDictionary *report=FO3PrepareEnvironment(env);
                 dispatch_async(dispatch_get_main_queue(),^{self.environmentResult=report;});
                 if(![report[@"ready"] boolValue])failure=[NSString stringWithFormat:@"Environment: %@",[report[@"errors"] componentsJoinedByString:@"; "]];
-                else for(NSString *key in env)setenv(key.UTF8String,env[key].UTF8String,1);
+                else {
+                    for(NSString *key in env){
+                        NSString *value=env[key];
+                        const char *name=key.UTF8String;
+                        const char *path=value.UTF8String;
+                        if(!name||!path||setenv(name,path,1)!=0){
+                            failure=[NSString stringWithFormat:@"Cannot configure runtime environment: %@",key];
+                            break;
+                        }
+                    }
+                }
             }
 #else
             uint8_t fixture[FO3_FIXTURE_SIZE];fo3_host_fixture_bytes(fixture);bytes=[NSData dataWithBytes:fixture length:sizeof fixture];
