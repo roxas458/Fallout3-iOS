@@ -521,3 +521,33 @@ folder on device. No actual private AOT build was run here; the original
 EXE is not available. The emitter can generate fallback stubs that trap
 on iOS: successful linking does not imply that all x86 functions were
 translated or that the menu works.
+
+
+## 0.18.1 — Windows private input preparation (tooling)
+Run 47989827979 passed the full 0.18.0 validation, including the private
+UIKit branch linked with a two-function synthetic archive. This is not
+a first game boot. The native host and private IPA version remain 0.18.0.
+The new owner-local split pipeline removes the need to run Ghidra on the
+same Mac as Xcode. On Windows, from the repository directory:
+```bat
+py -3 ios\prepare-inputs.py --exe "C:\Games\Fallout 3\Fallout3.exe" --check-only
+```
+The command reports SHA-256, PE32 identity and support; it does not
+execute or alter the EXE. For a supported original, install Ghidra and
+its required Java separately, then:
+```bat
+py -3 ios\prepare-inputs.py --exe "C:\Games\Fallout 3\Fallout3.exe" --headless "C:\Ghidra\support\analyzeHeadless.bat" --out "C:\FO3Private"
+```
+Use actual paths and a new output directory. Review stage logs and
+TransferReceipt.json. Transfer private-inputs.zip and TransferReceipt.json
+locally to a Mac you control (never commit or publish them). On that Mac
+with full Xcode, use the matching checkout:
+```sh
+python3 ios/link-inputs.py --archive /private/private-inputs.zip --receipt /private/TransferReceipt.json --out /private/new-fo3-build
+```
+Optional --codec-prefix is the validated iOS 16 Ogg/Vorbis prefix.
+No Windows/Xcode emulation or proprietary cloud build is provided.
+The portable tests cover synthetic EXE rejection and batch command quoting;
+actual Windows Ghidra execution and real ARM64 compilation remain untested.
+First Game Boot (0.19.0) requires the supported owner-local original,
+a Mac build environment, ordinary device signing and a physical iPhone.

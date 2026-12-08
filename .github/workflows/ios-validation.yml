@@ -34,6 +34,8 @@ jobs:
         run: |
           bash ios/test-host.sh
           python3 -m py_compile ios/prepare-game.py ios/prepare-media.py ios/build-aot.py ios/package-private.py tools/build_codecs.py
+          python3 ios/test-private-inputs.py
+          python3 -m py_compile ios/prepare-inputs.py ios/link-inputs.py
           bash -n ios/build-native-host.sh
           python3 ios/prepare-game.py --help
       - name: Compile native iOS ARM64 probe
